@@ -1,0 +1,76 @@
+name: My Kit component distribution
+on:
+  push:
+    branches: [main]
+    paths: ['tools/kit-distribution/**', '.github/workflows/kit-distribution.yml']
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Preview only, or apply checked updates'
+        type: choice
+        options: [preview, apply]
+        default: preview
+      target:
+        description: 'Destination scope'
+        type: choice
+        options: [all, myplan, mywork, tablegame]
+        default: all
+permissions:
+  contents: read
+concurrency:
+  group: kit-distribution
+  cancel-in-progress: false
+jobs:
+  policy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools/kit-distribution -v
+  distribute:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'z2846852/myplan' && github.ref == 'refs/heads/main'
+    needs: policy-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve the private Kit snapshot on main
+        id: source
+        env:
+          GH_TOKEN: ${{ secrets.MYKIT_READ_TOKEN }}
+          REQUEST_MODE: ${{ inputs.mode }}
+          APPLY_ENABLED: ${{ vars.KIT_DISTRIBUTION_ENABLED }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUEST_MODE" != apply || "$APPLY_ENABLED" == true ]] || { echo 'Apply is disabled pending the cutover; use preview.'; exit 1; }
+          [[ -n "$GH_TOKEN" ]] || { echo 'Missing MYKIT_READ_TOKEN'; exit 1; }
+          sha=$(gh api repos/z2846852/mykit/git/ref/heads/main --jq .object.sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Read pinned components and catalog
+        uses: actions/checkout@v4
+        with:
+          repository: z2846852/mykit
+          token: ${{ secrets.MYKIT_READ_TOKEN }}
+          ref: ${{ steps.source.outputs.sha }}
+          path: kit-source
+          persist-credentials: false
+          sparse-checkout: |
+            dependencies/hosts.json
+            mykit/src/main
+            compat/legacy-native
+            scripts/check_update_version_contract.py
+      - name: Verify and distribute allowlisted components
+        env:
+          SNAPSHOT_SHA: ${{ steps.source.outputs.sha }}
+          REQUEST_MODE: ${{ inputs.mode }}
+          TARGET: ${{ inputs.target }}
+          KIT_READ_TOKEN: ${{ secrets.MYKIT_READ_TOKEN }}
+          KIT_HOST_TOKEN: ${{ secrets.MYKIT_HOST_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ -n "$KIT_HOST_TOKEN" ]] || { echo 'Missing MYKIT_HOST_TOKEN'; exit 1; }
+          python3 tools/kit-distribution/sync.py --commit "$SNAPSHOT_SHA" --mode "$REQUEST_MODE" --repo "$TARGET"
