@@ -47,7 +47,7 @@ class DeliveryArchiveTest {
         val j=JSONObject().put("id","FB-x").put("text","新增相册日历").put("status","PENDING_ACCEPTANCE")
         assertEquals("已交付 · 未验收",DeliveryArchive.feedback(repo,j,false).badge)
         j.put("status","ACCEPTED")
-        assertEquals("My Dev 已验收",DeliveryArchive.feedback(repo,j,false).badge)
+        assertEquals("myplan 已验收",DeliveryArchive.feedback(repo,j,false).badge)
         val row=EditableRequirement("WK-001","测试","相册日历","能点日期","已有测试")
         assertEquals(ArchiveKind.CHECK,DeliveryArchive.formal(repo,row).kind)
     }
