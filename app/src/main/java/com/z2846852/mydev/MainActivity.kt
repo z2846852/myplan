@@ -98,6 +98,105 @@ class MainActivity:Activity() {
         owner=prefs.getString("owner","z2846852")?:"z2846852"
         try{token=vault.read("pat")?:""}catch(e:Exception){vaultError="凭据无法解密，请重新配置 PAT"}
         show(1)
+        RepoWatch.ensureScheduled(this)
+        openWatchFromIntent(intent)
+    }
+    override fun onNewIntent(intent:android.content.Intent){
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openWatchFromIntent(intent)
+    }
+    private fun openWatchFromIntent(intent:android.content.Intent?){
+        if(intent?.getBooleanExtra(RepoWatch.OPEN_REPORT,false)==true){
+            intent.removeExtra(RepoWatch.OPEN_REPORT)
+            showWatch()
+        }
+    }
+    private fun showWatch(){
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(4),dp(16),dp(16))}
+        val scroll=ScrollView(this).apply{addView(panel)}
+        val alert=AlertDialog.Builder(this).setTitle("仓库巡检").setView(scroll).setPositiveButton("关闭",null).create()
+        val options=RepoWatch.options
+        val interval=Spinner(this).apply{
+            adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,
+                listOf("关闭自动巡检","每 30 分钟","每 60 分钟","每 120 分钟"))
+            setSelection(options.indexOf(RepoWatch.minutes(this@MainActivity)).coerceAtLeast(0))
+            contentDescription="后台巡检间隔"
+        }
+        panel.addView(interval,LinearLayout.LayoutParams(-1,dp(48)))
+        val commits=CheckBox(this).apply{
+            text="新提交也通知";isChecked=RepoWatch.notifyCommits(this@MainActivity)
+        }
+        panel.addView(commits)
+        button(panel,"保存巡检设置"){
+            val minutes=options[interval.selectedItemPosition]
+            val ok=RepoWatch.configure(this,minutes,commits.isChecked)
+            if(minutes>0&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                !=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),920)
+            }
+            toast(if(!ok)"系统未能安排巡检" else if(minutes==0)"已关闭自动巡检" else "已保存巡检设置")
+        }
+        val reportBox=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+        val reportCaption=TextView(this).apply{setTextColor(colors.muted);textSize=13f}
+        fun renderReport(){
+            reportBox.removeAllViews()
+            val report=RepoWatch.report(this,owner)
+            val checked=report.optLong("checkedAt")
+            if(checked==0L){label(reportBox,"还没有巡检报告。可点「现在检查」。");return}
+            val time=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
+            label(reportBox,"上次检查：${time.format(java.util.Date(checked))} · ${report.optString("summary")}")
+            val rows=report.optJSONArray("repositories")?:org.json.JSONArray()
+            for(i in 0 until rows.length()){
+                val record=rows.getJSONObject(i)
+                val repo=record.getString("repo")
+                val block=card(reportBox)
+                label(block,repo.substringAfter('/'),17f)
+                val note=record.optString("status")
+                if(note.isNotBlank())label(block,note,13f)
+                val list=record.optJSONArray("commits")?:org.json.JSONArray()
+                val detail=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=View.GONE}
+                button(block,"展开最近 ${list.length()} 条提交"){
+                    detail.visibility=if(detail.visibility==View.VISIBLE)View.GONE else View.VISIBLE
+                }
+                block.addView(detail)
+                for(j in 0 until list.length()){
+                    val c=list.getJSONObject(j)
+                    label(detail,c.optString("id").take(7)+"  "+c.optString("subject"),12f)
+                }
+                val bad=record.optJSONArray("problems")?:org.json.JSONArray()
+                for(j in 0 until bad.length()){
+                    val row=bad.getJSONObject(j)
+                    button(block,row.optString("name")+" · "+row.optString("state")){
+                        val run=row.optLong("id")
+                        if(run>0)runCatching{startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/$repo/actions/runs/$run")))}
+                    }
+                }
+                button(block,"查看 Git 历史与文件大小"){alert.dismiss();gitHistory(repo)}
+            }
+        }
+        var generation=0
+        button(panel,"现在检查"){
+            val before=RepoWatch.report(this,owner).optLong("checkedAt")
+            val request=++generation
+            if(!RepoWatch.manual(this)){reportCaption.text="系统未能安排检查";return@button}
+            reportCaption.text="等待 Android 联网检查…"
+            fun waitForReport(attempt:Int){
+                if(!alert.isShowing||request!=generation)return
+                if(RepoWatch.report(this,owner).optLong("checkedAt")!=before){
+                    reportCaption.text="检查完成"
+                    renderReport()
+                }else if(attempt<45)reportCaption.postDelayed({waitForReport(attempt+1)},2000)
+                else reportCaption.text="尚未收到新结果，可以稍后查看。"
+            }
+            reportCaption.postDelayed({waitForReport(0)},2000)
+        }
+        panel.addView(reportCaption)
+        label(panel,"首次只建基线。默认通知新失败；可以另外打开新提交提醒。这里最多显示每仓库最近十条提交。后台间隔受 Android 省电策略影响，不保证准点。",13f)
+        panel.addView(reportBox)
+        renderReport()
+        alert.show()
     }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun shape(color:Int,radius:Int=16,border:Int?=null)=GradientDrawable().apply{
@@ -143,6 +242,7 @@ class MainActivity:Activity() {
             gravity=Gravity.CENTER_VERTICAL;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
         }
         header.addView(title,LinearLayout.LayoutParams(0,dp(48),1f))
+        if(n==1)header.addView(diaryTap("巡检","查看仓库巡检报告",13f){showWatch()},LinearLayout.LayoutParams(dp(49),dp(48)))
         header.addView(diaryTap("设置","设置",13f){settings()},LinearLayout.LayoutParams(dp(48),dp(48)))
         header.addView(diaryTap("更新","检查并更新 MyDev",13f){updater.checkAndUpdate()},LinearLayout.LayoutParams(dp(48),dp(48)))
         boardUploadSlot=if(n==6)LinearLayout(this).apply{
@@ -1063,6 +1163,7 @@ class MainActivity:Activity() {
         val dialog=AlertDialog.Builder(this).setTitle("设置").setView(scroll)
             .setPositiveButton("保存",null).setNegativeButton("关闭",null).create()
         button(panel,"检查并更新"){dialog.dismiss();updater.menu()}
+        button(panel,"仓库巡检与通知"){dialog.dismiss();showWatch()}
         val exclusionButton=button(panel,"隐藏仓库（${bulkExcluded(owner).size}）"){}
         exclusionButton.setOnClickListener{bulkExclusionSettings(owner){exclusionButton.text="隐藏仓库（${bulkExcluded(owner).size}）"}}
         button(panel,"导入 Soul 开发配置与草稿"){dialog.dismiss();importMigration()}
