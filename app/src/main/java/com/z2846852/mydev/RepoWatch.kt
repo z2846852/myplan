@@ -148,14 +148,13 @@ internal object RepoWatch {
     }
 
     data class Scan(val account: String, val state: JSONObject, val report: JSONObject,
-        val alerts: List<String>, val config: Int)
+        val alerts: List<String>)
 
     /** Performs reads only, all off the main thread. */
     fun read(context: Context, stillActive: () -> Boolean): Scan? {
         if (!stillActive()) return null
         val account = owner(context)
         if (!account.matches(Regex("[A-Za-z0-9-]{1,39}"))) return null
-        val config = minutes(context)
         val alertCommits = notifyCommits(context)
         val cache = DashboardCache(context)
         val token = runCatching { SecureStore(context, "dev_vault", "dev_token_v1").read("pat").orEmpty() }.getOrDefault("")
@@ -229,7 +228,7 @@ internal object RepoWatch {
                 if (capped > 0) " · 另有 $capped 个超出请求上限" else ""
         }
         return Scan(account, next, JSONObject().put("checkedAt", System.currentTimeMillis())
-            .put("summary", summary).put("repositories", repoReports), alerts, config)
+            .put("summary", summary).put("repositories", repoReports), alerts)
     }
 
     fun save(context: Context, scan: Scan) {
@@ -272,6 +271,7 @@ internal class RepoWatchJob : JobService() {
     private val active = java.util.concurrent.ConcurrentHashMap<Int, Task>()
 
     override fun onStartJob(params: JobParameters): Boolean {
+        if (params.jobId == RepoWatch.PERIODIC && RepoWatch.minutes(this) == 0) return false
         val task = Task(params)
         active.put(params.jobId, task)?.future?.cancel(true)
         task.future = io.submit {
@@ -279,7 +279,11 @@ internal class RepoWatchJob : JobService() {
             val scan = runCatching { RepoWatch.read(applicationContext, ::running) }.getOrNull()
             main.post {
                 if (active.remove(params.jobId, task)) {
-                    try { if (scan != null) RepoWatch.save(applicationContext, scan) }
+                    try {
+                        if (scan != null && (params.jobId != RepoWatch.PERIODIC || RepoWatch.minutes(this) > 0)) {
+                            RepoWatch.save(applicationContext, scan)
+                        }
+                    }
                     finally { jobFinished(task.params, false) }
                 }
             }
@@ -288,9 +292,7 @@ internal class RepoWatchJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        active[params.jobId]?.takeIf { it.params === params }?.let { task ->
-            if (active.remove(params.jobId, task)) task.future?.cancel(true)
-        }
+        active.remove(params.jobId)?.future?.cancel(true)
         return false
     }
 
