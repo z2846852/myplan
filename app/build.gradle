@@ -1,0 +1,32 @@
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+def code = (findProperty('devVersion') ?: '1').toInteger()
+android {
+    namespace 'com.z2846852.mydev'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.z2846852.mydev'
+        minSdk 26
+        targetSdk 35
+        versionCode code
+        versionName "0.1.${code}"
+    }
+    signingConfigs {
+        if (System.getenv('DEV_KEYSTORE')) {
+            release {
+                storeFile file(System.getenv('DEV_KEYSTORE'))
+                storePassword System.getenv('DEV_KEY_PASSWORD')
+                keyAlias 'mydev'
+                keyPassword System.getenv('DEV_KEY_PASSWORD')
+                storeType 'PKCS12'
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (System.getenv('DEV_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+}
+dependencies { implementation project(':mykit'); implementation 'io.github.java-diff-utils:java-diff-utils:4.12'; testImplementation 'junit:junit:4.13.2'; testImplementation 'org.json:json:20240303' }

@@ -1,0 +1,47 @@
+name: My Dev independent quality
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['data/**']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['data/**']
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Ensure Android SDK 35
+        run: |
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [[ ! -f "$sdk/platforms/android-35/android.jar" ]]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
+          fi
+      - name: Verify single-task claim policy
+        run: python3 -m unittest discover -s scripts -p test_claim_feedback.py
+      - name: Verify release source rules
+        run: bash scripts/test-release-source-current.sh
+      - name: Verify installed version update UX contract
+        run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mydev/MainActivity.kt
+      - run: gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-reports
+          retention-days: 2
+          path: |
+            app/build/test-results/
+            app/build/reports/

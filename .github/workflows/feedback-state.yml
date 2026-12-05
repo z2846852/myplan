@@ -1,0 +1,16 @@
+name: My Dev feedback state contract
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          from check_feedback_status import check
+          assert not check({"items": [{"id": "fixture", "status": "READY"}]})
+          assert check({"items": [{"id": "fixture", "status": "PENDING_INTERVENTION"}]})
+          PY

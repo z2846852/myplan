@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+:root{--muted:#a5b5c5;color-scheme:dark;font-family:Roboto,"Noto Sans SC",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;color:#eff4fc}
+.panel{padding:12px 11px 10px;border:1px solid #334257;border-radius:16px;background:#182131}
+#controls{display:flex;align-items:center;gap:5px;min-width:0}
+select,#unknown{font:inherit;font-size:12px;max-width:105px;min-width:0;color:inherit;border:1px solid #43546a;background:#101724;border-radius:8px;padding:6px}
+#range{color:var(--muted);font-size:10px;white-space:nowrap}
+</style><!-- MYKIT_CONTRIBUTION --></head><body>
+<div class="panel">
+ <div class="overview-calendar-top">
+  <div class="overview-calendar-title"><h2 id="title">日期日历</h2>
+   <details class="overview-calendar-help"><summary aria-label="查看日历说明">ⓘ</summary><p id="help"></p></details>
+  </div>
+  <div id="controls"><span id="range"></span><select id="rangePicker" aria-label="选择日期范围" hidden></select><button id="unknown" type="button" hidden></button></div>
+ </div>
+ <div class="fc-scroll"><div class="fc-months"></div><div class="fc-grid" aria-label="日期热力图"></div></div>
+ <div class="fc-legend" id="legend" aria-label="日历颜色图例"></div>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),calendar=MyKitContribution.mount(document.querySelector(".panel"));
+const send=(kind,value)=>{location.href="mykit-calendar://"+kind+"/"+encodeURIComponent(value)};
+function select(day){calendar.select(day)}
+function renderCalendar(config){
+ $("title").textContent=config.title||"日期日历";
+ $("help").textContent=config.help||"颜色越深，该类当天记录越多。点击日期查看下方详情；左右滑动浏览。";
+ const range=Array.isArray(config.ranges)?config.ranges:[];
+ const picker=$("rangePicker");picker.hidden=range.length===0;
+ const rangeLabel=$("range");rangeLabel.hidden=range.length>0;
+ rangeLabel.textContent=MyKitContribution.weeksFor(config,config.days).length?"":"无记录";
+ picker.replaceChildren(...range.map((label,i)=>{
+  const option=document.createElement("option");option.value=i;option.textContent=label;return option;
+ }));
+ picker.value=String(config.rangeIndex||0);picker.onchange=()=>send("range",picker.value);
+ const active=config.activeCategories||[];
+ $("legend").replaceChildren();
+ config.categories.forEach((c,i)=>{
+  if(c.reserved)return;
+  const key=document.createElement(config.filterCategories?"button":"span");
+  key.className="region-key";key.style.setProperty("--key-color",c.color);
+  if(config.filterCategories){
+   key.type="button";key.setAttribute("aria-pressed",String(active.includes(i)));
+   key.onclick=()=>send("category",i);
+  }
+  key.append(document.createElement("i"),document.createTextNode(c.label));$("legend").append(key);
+ });
+ const unknown=config.days.find(d=>d.day==="unknown")?.counts.reduce((a,b)=>a+b,0)||0;
+ $("unknown").hidden=!unknown;$("unknown").textContent="未知日期 "+unknown;
+ $("unknown").onclick=()=>send("day","unknown");
+ calendar.render({...config,onDay:day=>send("day",day)});
+}
+</script></body></html>
