@@ -367,7 +367,7 @@ internal class DeliveryArchiveView(
                     }
                     if(text.length>400_000){Toast.makeText(activity,"所选批次过大，请按月复制",Toast.LENGTH_LONG).show();return@setItems}
                     val clipboard=activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val clip=ClipData.newPlainText("My Dev 复盘清单",text)
+                    val clip=ClipData.newPlainText("myplan 复盘清单",text)
                     if(android.os.Build.VERSION.SDK_INT>=24)clip.description.extras=android.os.PersistableBundle().apply{
                         putBoolean("android.content.extra.IS_SENSITIVE",true)
                     }

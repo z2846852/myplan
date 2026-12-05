@@ -1,4 +1,4 @@
-name: My Dev feedback state contract
+name: myplan feedback state contract
 on:
   workflow_dispatch:
 permissions:

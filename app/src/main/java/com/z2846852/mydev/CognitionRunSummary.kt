@@ -22,5 +22,5 @@ internal data class CognitionRunSummary(val runId:String,val date:String,val q:I
             return r
         }
     }
-    fun display()="问卷 V"+q+"  ·  答案 V"+a+"\n"+date+" · "+runId+"\n\n已处理 "+total+" / "+total+"（含附加题）\n明确事实 "+fact+" · 推断 "+inference+" · 未知 "+unknown+"\n首次 "+initial+" · 有变化 "+changed+" · 无变化 "+unchanged+"\n附加题建议 "+proposals+" 项\n\n覆盖范围："+coverage+"\n\n完成表示本轮已作答，不代表所有结论正确。My Dev 不读取个人答案；在 My Think 查看详情。"
+    fun display()="问卷 V"+q+"  ·  答案 V"+a+"\n"+date+" · "+runId+"\n\n已处理 "+total+" / "+total+"（含附加题）\n明确事实 "+fact+" · 推断 "+inference+" · 未知 "+unknown+"\n首次 "+initial+" · 有变化 "+changed+" · 无变化 "+unchanged+"\n附加题建议 "+proposals+" 项\n\n覆盖范围："+coverage+"\n\n完成表示本轮已作答，不代表所有结论正确。myplan 不读取个人答案；在 My Think 查看详情。"
 }

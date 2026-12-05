@@ -1,5 +1,14 @@
-name: My Dev APK build
+name: myplan APK build
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'vendor/**'
+      - 'scripts/**'
+      - '*.gradle'
+      - 'gradle.properties'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -27,7 +36,7 @@ jobs:
           fi
       - name: Continue the previous version sequence
         run: echo "DEV_VERSION=$((46 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-      - name: Prepare My Dev fixed signing identity
+      - name: Prepare myplan fixed signing identity
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -69,7 +78,7 @@ jobs:
             echo "Release $tag already exists; refusing to overwrite it."
             exit 1
           fi
-          gh release create "$tag" MyDev-release.apk release-updates/MyDev-updates.json "${patches[@]}" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "My Dev $tag" --notes "固定签名 APK；支持 My Kit 差分升级。独立测试另行运行。源提交 $GITHUB_SHA" --draft
+          gh release create "$tag" MyDev-release.apk release-updates/MyDev-updates.json "${patches[@]}" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "myplan $tag" --notes "固定签名 APK；支持 My Kit 差分升级。独立测试另行运行。源提交 $GITHUB_SHA" --draft
           for file in MyDev-release.apk release-updates/MyDev-updates.json "${patches[@]}"; do
             gh release view "$tag" --repo "$GH_REPO" --json assets --jq '.assets[].name' | grep -Fx "$(basename "$file")" >/dev/null
           done

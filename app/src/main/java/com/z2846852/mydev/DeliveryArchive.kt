@@ -129,7 +129,7 @@ internal object DeliveryArchive {
             else if(status in setOf("READY","IN_PROGRESS","PENDING_INTERVENTION","BLOCKED","NEEDS_DECISION","PENDING_APPROVAL"))ArchiveKind.OPEN
             else ArchiveKind.CHECK
         val badge=when(status){
-            "ACCEPTED"->"My Dev 已验收"
+            "ACCEPTED"->"myplan 已验收"
             "PENDING_ACCEPTANCE","DONE"->"已交付 · 未验收"
             "READY"->"未开始"
             "IN_PROGRESS"->"进行中"

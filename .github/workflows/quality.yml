@@ -1,4 +1,4 @@
-name: My Dev independent quality
+name: myplan independent quality
 on:
   push:
     branches: [main]

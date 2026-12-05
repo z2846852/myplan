@@ -139,7 +139,7 @@ class MainActivity:Activity() {
         val header=LinearLayout(this).apply{
             gravity=Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(4),dp(2),0)
         }
-        val title=diaryText(when(n){6->"需求看板";7->if(archiveCompleted)"已完成" else "GitHub 历史";8->"Kit";else->"My Dev"},19f,colors.text,true).apply{
+        val title=diaryText(when(n){6->"需求看板";7->if(archiveCompleted)"已完成" else "GitHub 历史";8->"Kit";else->"myplan"},19f,colors.text,true).apply{
             gravity=Gravity.CENTER_VERTICAL;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
         }
         header.addView(title,LinearLayout.LayoutParams(0,dp(48),1f))
@@ -526,7 +526,7 @@ class MainActivity:Activity() {
             fun projectLabel(repo:String,item:BoardCard)=if(item.unassigned)"未归类" else BulkRefreshPolicy.displayName(item.targetRepo.ifBlank{repo})
             val summary=when{
                 complete.isEmpty()->"中央看板尚未读取，点「刷新」"
-                else->"My Dev 中央看板 · "+(oldest?:"未记录刷新时间")
+                else->"myplan 中央看板 · "+(oldest?:"未记录刷新时间")
             }
             info.text=listOf(summary,note).filter{it.isNotBlank()}.joinToString(" · ")
             val accepts=cards.count{BoardWorkflow.inReview(it.second,ReviewSlice.ACCEPTANCE)}

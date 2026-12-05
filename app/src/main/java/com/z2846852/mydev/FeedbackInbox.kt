@@ -25,7 +25,7 @@ internal object FeedbackInbox {
 
     fun privateDiaryBranch(info:JSONObject):String{
         require(info.optString("full_name").equals(DIARY_REPO,true)&&info.optBoolean("private")&&
-            info.optString("visibility","private")=="private"){"My Dev 数据只允许存入指定私有 mydiary"}
+            info.optString("visibility","private")=="private"){"myplan 数据只允许存入指定私有 mydiary"}
         return info.optString("default_branch").also{require(it.isNotBlank()){"mydiary 没有默认分支"}}
     }
     val empty get()=JSONObject().put("schema_version",1).put("items",JSONArray()).toString(2)+"\n"
