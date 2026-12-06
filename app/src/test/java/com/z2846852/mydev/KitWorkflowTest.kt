@@ -39,6 +39,8 @@ class KitWorkflowTest {
     @Test fun confirmationDescribesExplicitScopeAndIndependentRelease(){
         assertTrue(KitWorkflow.confirmation.contains("只分发你选择的仓库"))
         assertTrue(KitWorkflow.confirmation.contains("本机 PAT"))
+        assertTrue(KitWorkflow.confirmation.contains("源码同步不代表测试通过"))
+        assertFalse(KitWorkflow.confirmation.contains("已通过 My Kit 测试"))
         assertTrue(KitWorkflow.confirmation.contains("各仓库仍由自己的工作流构建和发布"))
     }
 }

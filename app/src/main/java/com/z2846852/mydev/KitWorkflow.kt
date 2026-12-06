@@ -33,7 +33,7 @@ internal object KitDistributionPolicy {
 internal class KitWorkflow(private val context:Context,private val token:String){
     companion object {
         const val PAGE="https://github.com/z2846852/myplan/actions"
-        const val confirmation="只分发你选择的仓库。My Plan 使用本机 PAT，将已通过 My Kit 测试且无冲突的组件和锁文件一次提交。各仓库仍由自己的工作流构建和发布。不会强制覆盖或更新未选仓库。"
+        const val confirmation="只分发你选择的仓库。My Plan 使用本机 PAT，将固定快照中已核对且无冲突的组件和锁文件一次提交；源码同步不代表测试通过。各仓库仍由自己的工作流构建和发布。不会强制覆盖或更新未选仓库。"
         private const val KIT=KitDistributionPolicy.SOURCE
         private const val LOCK="mykit-components.lock.json"
     }
@@ -90,8 +90,6 @@ internal class KitWorkflow(private val context:Context,private val token:String)
         val meta=api(KIT,"")
         require(meta.getString("full_name").equals(KIT,true)&&meta.optBoolean("private")&&meta.getString("default_branch")=="main"){"My Kit 身份或可见性变化"}
         require(head(KIT)==rev){"My Kit 已变化，请先刷新依赖"}
-        val runs=api(KIT,"/actions/workflows/quality.yml/runs?head_sha="+rev+"&status=success&per_page=30").getJSONArray("workflow_runs")
-        require(KitDistributionPolicy.list(runs).any{it.optString("head_sha")==rev&&it.optString("conclusion")=="success"}){"My Kit 当前提交尚无同源 quality 成功证据"}
     }
     private fun syncHost(name:String,host:JSONObject,allowed:JSONObject,rev:String,sourceTree:Map<String,JSONObject>):String{
         val repo="z2846852/"+name
@@ -175,10 +173,10 @@ internal class KitWorkflow(private val context:Context,private val token:String)
         return "源码已同步 "+c.take(8)+"；构建/发布待查"
     }
     fun sync(repos:List<String>,expectedSha:String,progress:(String,String)->Unit):String{
-        require(token.isNotBlank()){"请配置设备 PAT：My Kit 读、目标 Contents 写、Actions 读"}
+        require(token.isNotBlank()){"请配置设备 PAT：My Kit Contents 读、目标 Contents 写"}
         require(repos.isNotEmpty()&&repos.distinct().size==repos.size&&repos.all{it.startsWith("z2846852/")&&KitDistributionPolicy.eligible(it.substringAfter('/'))}){"未登记或非法目标"}
         val rev=sha(expectedSha)
-        progress("核对 My Kit 测试和固定快照",PAGE)
+        progress("核对 My Kit 固定快照（编译与测试由宿主执行）",PAGE)
         sourceReady(rev)
         val registry=json(KIT,"dependencies/hosts.json",rev)
         require(registry.getInt("schema")==1&&registry.getString("source")==KIT)

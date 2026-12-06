@@ -7,3 +7,6 @@ My Dev → My Plan（z2846852/myplan）；My Soul → My Think（z2846852/mythin
 
 ## Kit 管理（当前规则）
 My Plan 为管理和分发中心，My Kit 为组件维护源。默认下次受托开发某宿主时核对实际 Kit 快照并按需一起更新、测试和发版；不要求全量更新。用户在 My Plan Kit 页选定宿主时，使用设备已有 PAT 直接经 Git API 安全分发，不调用旧 My Kit 写入 workflow。见 docs/KIT_DISTRIBUTION.md 与 My Kit docs/snapshot-sync.md。
+
+## Kit 编译归属（最新约定）
+My Kit 只存组件和快照，不自行运行 CI；My Plan 管理分发、编译验证和验收。不得要求 My Kit quality workflow 成功才允许同步。My Plan 可手动运行 Kit snapshot validation，验证自身固定快照；其余宿主按实际接入快照独立测试和出包。默认下次需求开发随业务同步，未选目标不发版。未编译的快照不得显示为已测试。

@@ -1,0 +1,39 @@
+name: Kit snapshot validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kit-snapshot-validation
+  cancel-in-progress: true
+jobs:
+  validate:
+    if: github.repository == 'z2846852/myplan' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Ensure Android SDK 35
+        run: |
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [[ ! -f "$sdk/platforms/android-35/android.jar" ]]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
+          fi
+      - name: Verify the actual installed-version UI contract
+        run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mydev/MainActivity.kt
+      - name: Compile and test My Plan's pinned Kit snapshot
+        run: gradle :mykit:assembleRelease :mykit:testDebugUnitTest :mykit:lintDebug --no-daemon
+      - name: Record actual source and lock
+        if: always()
+        run: |
+          echo "My Plan source: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Kit lock Git blob: $(git hash-object mykit-components.lock.json)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Only the vendored snapshot in this commit is covered." >> "$GITHUB_STEP_SUMMARY"
