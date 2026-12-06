@@ -8,6 +8,7 @@ import java.util.UUID
 internal object FeedbackInbox {
     const val PATH="data/requirements/inbox.json"
     const val LEGACY_REPO="z2846852/mydev"
+    const val ACTIVE_REPO="z2846852/myplan"
     const val DIARY_REPO="z2846852/mydiary"
     const val DIARY_PATH="data/mydev/requirements/inbox.json"
 
