@@ -17,13 +17,14 @@ internal object KitDistributionPolicy {
     fun validSha(s:String)=s.matches(Regex("[a-f0-9]{40}"))
     fun approveGroup(spec:JSONObject,allowed:JSONObject){
         require(!spec.has("manual")){"组件需人工审核"}
-        require(spec.optString("legacyLock","")==allowed.optString("legacyLock","")){"锁文件范围变化，需审核"}
+        require(lockPath(spec)==lockPath(allowed)){"锁文件范围变化，需审核"}
         fun key(f:JSONObject)=listOf(f.getString("source"),f.getString("destination"),f.optString("profile",""))
         val actual=list(spec.getJSONArray("files"))
         val expected=list(allowed.getJSONArray("files"))
         require(actual.isNotEmpty()&&actual.size==expected.size&&actual.map(::key).toSet().size==actual.size&&actual.map(::key).toSet()==expected.map(::key).toSet()){"组件映射变化，需审核"}
         require(actual.all{validSha(it.getString("baseline"))}){"无效基线"}
     }
+    fun lockPath(j:JSONObject)=if(j.isNull("legacyLock"))"" else j.getString("legacyLock")
     fun eligible(name:String)=name in hosts
 }
 
@@ -146,7 +147,7 @@ internal class KitWorkflow(private val context:Context,private val token:String)
                 }
                 if(state==KitState.OUTDATED||prior==null)saved.put(path,JSONObject().put("sha",desired).put("source",source).put("commit",rev))
             }
-            val legacyPath=spec.optString("legacyLock","")
+            val legacyPath=KitDistributionPolicy.lockPath(spec)
             if(changed&&legacyPath.isNotEmpty()){
                 require(legacyPath in setOf("mykit-update.lock.json","mykit-calendar.lock.json")&&seen.add(legacyPath)){"非法历史锁"}
                 val legacy=json(repo,legacyPath,parent)
