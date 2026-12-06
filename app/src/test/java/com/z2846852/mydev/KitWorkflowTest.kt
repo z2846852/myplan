@@ -18,6 +18,10 @@ class KitWorkflowTest {
         assertFalse(KitDistributionPolicy.eligible("mysoul"))
         assertFalse(KitDistributionPolicy.eligible("mydiary"))
     }
+    @Test fun absentAndNullLegacyLockAreEquivalent(){
+        val actual=spec();actual.remove("legacyLock")
+        KitDistributionPolicy.approveGroup(actual,allowed().put("legacyLock",JSONObject.NULL))
+    }
     @Test fun refusesChangedDestinationAndManualGroup(){
         val changed=spec()
         changed.getJSONArray("files").getJSONObject(0).put("destination","README.md")
