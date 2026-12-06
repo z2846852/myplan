@@ -1,4 +1,4 @@
-name: My Kit component distribution
+name: My Kit component preview (legacy)
 on:
   push:
     branches: [main]
@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Preview only, or apply checked updates'
+        description: 'Read-only preview; My Plan device owns writes'
         type: choice
-        options: [preview, apply]
+        options: [preview]
         default: preview
       target:
         description: 'Destination scope'
@@ -45,7 +45,7 @@ jobs:
           APPLY_ENABLED: ${{ vars.KIT_DISTRIBUTION_ENABLED }}
         run: |
           set -euo pipefail
-          [[ "$REQUEST_MODE" != apply || "$APPLY_ENABLED" == true ]] || { echo 'Apply is disabled pending the cutover; use preview.'; exit 1; }
+          [[ "$REQUEST_MODE" == preview ]] || { echo 'Write distribution retired; use My Plan device.'; exit 1; }
           [[ -n "$GH_TOKEN" ]] || { echo 'Missing MYKIT_READ_TOKEN'; exit 1; }
           sha=$(gh api repos/z2846852/mykit/git/ref/heads/main --jq .object.sha)
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
@@ -73,4 +73,4 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n "$KIT_HOST_TOKEN" ]] || { echo 'Missing MYKIT_HOST_TOKEN'; exit 1; }
-          python3 tools/kit-distribution/sync.py --commit "$SNAPSHOT_SHA" --mode "$REQUEST_MODE" --repo "$TARGET"
+          python3 tools/kit-distribution/sync.py --commit "$SNAPSHOT_SHA" --mode preview --repo "$TARGET"

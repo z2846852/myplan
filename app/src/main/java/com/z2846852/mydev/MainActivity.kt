@@ -1004,17 +1004,32 @@ class MainActivity:Activity() {
         top.addView(diaryText("仓库依赖",16f,colors.text,true),LinearLayout.LayoutParams(0,dp(48),1f))
         val refresh=diaryTap("刷新依赖","只读检查各仓库的 Kit 组件版本",13f){kitScreen(true)}
         top.addView(refresh,LinearLayout.LayoutParams(0,dp(48),1f))
-        val sync=diaryTap("批量分发","从 My Kit 分发组件到可安全更新的仓库",13f){
-            if(!kitSyncBusy&&!kitLoading)AlertDialog.Builder(this)
-                .setTitle("从 My Kit 批量分发？")
-                .setMessage(KitWorkflow.confirmation)
-                .setNegativeButton("取消",null)
-                .setPositiveButton("确认分发"){_,_->startKitSync()}.show()
+        val sync=diaryTap("选择分发","按需分发 My Kit 组件",13f){
+            if(!kitSyncBusy&&!kitLoading){
+                val snapshot=kitCache.get(owner)?.snapshot?.visible(bulkExcluded(owner))
+                val candidates=snapshot?.rows.orEmpty().filter{r->
+                    KitDistributionPolicy.eligible(r.repo.substringAfter('/'))&&r.groups.any{it.state==KitState.OUTDATED}&&r.groups.none{it.state==KitState.CONFLICT||it.state==KitState.UNKNOWN}
+                }
+                if(snapshot==null||candidates.isEmpty())toast("请刷新依赖；暂无可安全分发的更新")
+                else{
+                    val checked=BooleanArray(candidates.size)
+                    AlertDialog.Builder(this).setTitle("选择本次要更新的仓库")
+                        .setMultiChoiceItems(candidates.map{it.repo.substringAfter('/')+" · "+it.groups.count{g->g.state==KitState.OUTDATED}+" 项"}.toTypedArray(),checked){_,i,value->checked[i]=value}
+                        .setNegativeButton("取消",null)
+                        .setPositiveButton("继续"){_,_->
+                            val selected=candidates.filterIndexed{i,_->checked[i]}.map{it.repo}
+                            if(selected.isNotEmpty())AlertDialog.Builder(this).setTitle("确认分发 "+selected.size+" 个仓库")
+                                .setMessage(KitWorkflow.confirmation)
+                                .setNegativeButton("取消",null)
+                                .setPositiveButton("分发"){_,_->startKitSync(selected,snapshot.sha)}.show()
+                        }.show()
+                }
+            }
         }
         top.addView(sync,LinearLayout.LayoutParams(0,dp(48),1f))
         body.addView(top)
-        label(body,"「刷新依赖」只读对比；要查各应用有没有新版，请回「仓库」。",12f)
-        val syncStatus=diaryTap("","查看 MyKit 同步工作流运行",12f){link(kitSyncLink)}
+        label(body,"「刷新依赖」只读；默认随下次需求按需更新，也可选择仓库立即分发。",12f)
+        val syncStatus=diaryTap("","查看目标仓库构建",12f){link(kitSyncLink)}
         body.addView(syncStatus,LinearLayout.LayoutParams(-1,-2))
         val progressCard=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(2),dp(8),dp(4))}
         body.addView(progressCard,LinearLayout.LayoutParams(-1,-2))
@@ -1051,8 +1066,8 @@ class MainActivity:Activity() {
                     refresh.isEnabled=!kitLoading&&!kitSyncBusy
                     refresh.text=if(kitLoading)"检查中…" else "刷新依赖"
                     sync.isEnabled=!kitSyncBusy&&!kitLoading
-                    sync.text=if(kitSyncBusy)"处理中…" else "批量分发"
-                    syncStatus.text=kitSyncMessage+" · 查看运行"
+                    sync.text=if(kitSyncBusy)"处理中…" else "选择分发"
+                    syncStatus.text=kitSyncMessage+" · 查看构建"
                     syncStatus.visibility=if(kitSyncMessage.isBlank())View.GONE else View.VISIBLE
                     if(cached==null){
                         info.text=error?.let{"读取失败："+it}?:if(kitLoading)"首次读取组件…" else "暂无缓存"
@@ -1094,8 +1109,12 @@ class MainActivity:Activity() {
                         panel.addView(View(this).apply{setBackgroundColor(colors.line)},LinearLayout.LayoutParams(-1,dp(1)))
                     }
                     addRow("仓库",emptyList(),null)
+                    val registered=snapshot.rows.map{it.repo.lowercase(java.util.Locale.ROOT)}.toSet()
+                    val others=withActiveThink(account,dashboardCache.repos(account).orEmpty()).map{it.name}
+                        .filter{it.lowercase(java.util.Locale.ROOT) !in registered&&it.lowercase(java.util.Locale.ROOT) !in bulkExcluded(account)}
                     snapshot.rows.forEach{r->addRow(r.repo.substringAfter('/'),keys.map{k->r.groups.firstOrNull{it.name==k}},r.repo)}
-                    label(panel,"按实际文件比较。组件分发只更新源码快照；各仓库自己构建、发布 APK。冲突与人工审核项不会被覆盖。",12f)
+                    others.distinct().sorted().forEach{r->addRow(r.substringAfter('/'),keys.map{null},r)}
+                    label(panel,"按真实文件比较。未选仓库不更新；源码同步、构建和发布分别核对。冲突与人工审核项不会被覆盖。",12f)
         }
         kitObserver=::render
         val cached=kitCache.get(account)
@@ -1130,16 +1149,16 @@ class MainActivity:Activity() {
         }
     }
 
-    private fun startKitSync(){
+    private fun startKitSync(targets:List<String>,expectedSha:String){
         if(kitSyncBusy||kitLoading)return
         val account=owner;val credential=token;val epoch=kitEpoch
         val excluded=bulkExcluded(account)
-        kitSyncBusy=true;kitSyncMessage="正在请求 My Kit 分发…";kitSyncLink=KitWorkflow.PAGE
+        kitSyncBusy=true;kitSyncMessage="正在通过本机 PAT 分发…";kitSyncLink=KitWorkflow.PAGE
         kitObserver?.invoke(kitCache.get(account),null)
         kitSyncExecutor.execute{
             val workflow=KitWorkflow(applicationContext,credential)
             val result=runCatching{
-                workflow.sync { message,url ->
+                workflow.sync(targets,expectedSha) { message,url ->
                     runOnUiThread{
                         if(!isDestroyed&&epoch==kitEpoch&&owner==account){
                             kitSyncMessage=message;kitSyncLink=url
@@ -1148,16 +1167,16 @@ class MainActivity:Activity() {
                     }
                 }
             }
-            // A failed workflow can still have committed changes to some hosts.
-            val refreshed=if(result.isSuccess)runCatching{
+            // A failed request can still have published an earlier selected host; always recheck.
+            val refreshed=runCatching{
                 KitDependencies(applicationContext,credential).inspect(excluded){p->publishKitInspection(p,epoch,account)}
-            }else null
+            }
             runOnUiThread{
                 if(isDestroyed||epoch!=kitEpoch||owner!=account)return@runOnUiThread
                 kitSyncBusy=false
-                kitSyncMessage=result.getOrElse{"分发请求或查询失败："+(it.message?:"未知错误")+"；请查看工作流，勿盲目重试"}
-                refreshed?.onSuccess{kitCache.put(account,CachedKit(it,System.currentTimeMillis()))}
-                if(refreshed?.isFailure==true)kitSyncMessage+="；依赖检查失败，请点「刷新依赖」"
+                kitSyncMessage=result.getOrElse{"分发请求或查询失败："+(it.message?:"未知错误")+"；请刷新核对，勿盲目重试"}
+                refreshed.onSuccess{kitCache.put(account,CachedKit(it,System.currentTimeMillis()))}
+                if(refreshed.isFailure)kitSyncMessage+="；依赖检查失败，请点「刷新依赖」"
                 kitObserver?.invoke(kitCache.get(account),null)
             }
         }

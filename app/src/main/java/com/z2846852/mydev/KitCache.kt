@@ -32,7 +32,7 @@ internal object KitCachePolicy {
     }
 }
 internal class KitCache(context:Context){
-    private val prefs=context.getSharedPreferences("kit_cache_v1",Context.MODE_PRIVATE)
+    private val prefs=context.getSharedPreferences("kit_cache_v2",Context.MODE_PRIVATE)
     private fun key(account:String)="snapshot/"+BulkRefreshPolicy.key(account)
     fun get(account:String):CachedKit?=prefs.getString(key(account),null)?.let{runCatching{KitCachePolicy.decode(it)}.getOrNull()}
     fun put(account:String,value:CachedKit){prefs.edit().putString(key(account),KitCachePolicy.encode(value)).apply()}

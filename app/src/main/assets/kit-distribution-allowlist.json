@@ -1,0 +1,215 @@
+{
+  "myplan": {
+    "groups": {
+      "updater": {
+        "legacyLock": "mykit-update.lock.json",
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/UpdateConfig.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateConfig.kt"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubClient.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubClient.kt"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubRequestStats.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubRequestStats.java"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/SecureStore.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/SecureStore.java"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/UpdateFileProvider.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateFileProvider.java"
+          },
+          {
+            "source": "mykit/src/main/AndroidManifest.xml",
+            "destination": "vendor/mykit/mykit/src/main/AndroidManifest.xml"
+          },
+          {
+            "source": "mykit/src/main/res/xml/mykit_update_paths.xml",
+            "destination": "vendor/mykit/mykit/src/main/res/xml/mykit_update_paths.xml"
+          }
+        ]
+      },
+      "calendar": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FourQuadrantCalendar.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FourQuadrantCalendar.kt"
+          },
+          {
+            "source": "mykit/src/main/assets/mykit/four-quadrant-calendar.html",
+            "destination": "vendor/mykit/mykit/src/main/assets/mykit/four-quadrant-calendar.html"
+          },
+          {
+            "source": "mykit/src/main/assets/mykit/contribution-calendar.js",
+            "destination": "vendor/mykit/mykit/src/main/assets/mykit/contribution-calendar.js"
+          }
+        ]
+      },
+      "requirements": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/RequirementTables.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/RequirementTables.kt"
+          }
+        ]
+      },
+      "storage": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/DurableJsonFiles.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/DurableJsonFiles.java"
+          }
+        ]
+      },
+      "upload": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/UploadActionBar.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UploadActionBar.kt"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/RecentGitHistory.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/RecentGitHistory.kt"
+          }
+        ]
+      }
+    }
+  },
+  "mythink": {
+    "groups": {
+      "updater": {
+        "legacyLock": "mykit-update.lock.json",
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/UpdateConfig.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateConfig.kt"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubClient.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubClient.kt"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubRequestStats.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubRequestStats.java"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/SecureStore.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/SecureStore.java"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/UpdateFileProvider.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateFileProvider.java"
+          },
+          {
+            "source": "mykit/src/main/AndroidManifest.xml",
+            "destination": "vendor/mykit/mykit/src/main/AndroidManifest.xml"
+          },
+          {
+            "source": "mykit/src/main/res/xml/mykit_update_paths.xml",
+            "destination": "vendor/mykit/mykit/src/main/res/xml/mykit_update_paths.xml"
+          }
+        ]
+      },
+      "calendar": {
+        "legacyLock": "mykit-calendar.lock.json",
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FourQuadrantCalendar.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FourQuadrantCalendar.kt"
+          },
+          {
+            "source": "mykit/src/main/assets/mykit/four-quadrant-calendar.html",
+            "destination": "vendor/mykit/mykit/src/main/assets/mykit/four-quadrant-calendar.html"
+          },
+          {
+            "source": "mykit/src/main/assets/mykit/contribution-calendar.js",
+            "destination": "vendor/mykit/mykit/src/main/assets/mykit/contribution-calendar.js"
+          }
+        ]
+      },
+      "requirements": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/RequirementTables.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/RequirementTables.kt"
+          }
+        ]
+      },
+      "storage": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/DurableJsonFiles.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/DurableJsonFiles.java"
+          }
+        ]
+      },
+      "upload": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/UploadActionBar.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UploadActionBar.kt"
+          }
+        ]
+      }
+    }
+  },
+  "mywork": {
+    "groups": {
+      "calendar": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/assets/mykit/contribution-calendar.js",
+            "destination": "app/src/main/assets/contribution-calendar.js"
+          }
+        ]
+      }
+    }
+  },
+  "tablegame": {
+    "groups": {
+      "updater": {
+        "legacyLock": "mykit-update.lock.json",
+        "files": [
+          {
+            "source": "compat/legacy-native/UpdateManager.kt.template",
+            "destination": "android-overlay/UpdateManager.kt",
+            "profile": "tablegame"
+          },
+          {
+            "source": "scripts/check_update_version_contract.py",
+            "destination": "scripts/check_update_version_contract.py"
+          }
+        ]
+      }
+    }
+  }
+}

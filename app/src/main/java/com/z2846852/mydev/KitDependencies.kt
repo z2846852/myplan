@@ -107,7 +107,7 @@ internal class KitDependencies(private val context:Context,private val token:Str
                 report("$name · 已跳过")
                 continue
             }
-            val manualOnly=groupNames.all{gs.getJSONObject(it).has("manual")}
+            val manualOnly=groupNames.all{(gs.getJSONObject(it).optJSONArray("files")?.length()?:0)==0}
             val local=if(manualOnly)null else runCatching{
                 report("$name · 确认默认分支")
                 val rev=head(repo,h.getString("branch"))
@@ -124,7 +124,7 @@ internal class KitDependencies(private val context:Context,private val token:Str
             if(!manualOnly)report("$name · 对比组件")
             val groups=groupNames.map{key->
                 val spec=gs.getJSONObject(key)
-                if(spec.has("manual"))KitGroup(key,KitState.MANUAL,spec.getString("manual"))
+                if((spec.optJSONArray("files")?.length()?:0)==0)KitGroup(key,KitState.MANUAL,spec.optString("manual","未登记可复制文件"))
                 else try{
                     val (files,lock)=requireNotNull(local).getOrThrow()
                     val a=spec.getJSONArray("files");val states=mutableListOf<KitState>()
@@ -136,7 +136,9 @@ internal class KitDependencies(private val context:Context,private val token:Str
                         val state=KitCompare.state(actual,target,baseline);states.add(state)
                         detail.add(state.symbol+" "+dest+"\n当前："+(actual?.take(8)?:"缺失")+" → 目标："+target.take(8))
                     }
-                    KitGroup(key,KitCompare.aggregate(states),detail.joinToString("\n\n"))
+                    val state=KitCompare.aggregate(states)
+                    if(spec.has("manual"))KitGroup(key,KitState.MANUAL,"人工审核："+spec.getString("manual")+" · 实际比较："+state.label+"\n\n"+detail.joinToString("\n\n"))
+                    else KitGroup(key,state,detail.joinToString("\n\n"))
                 }catch(e:Exception){KitGroup(key,KitState.UNKNOWN,e.message?:"读取失败")}
             }
             rows.add(KitRepo(repo,groups))

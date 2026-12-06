@@ -1,22 +1,40 @@
 package com.z2846852.mydev
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class KitWorkflowTest {
-    @Test fun correlatesOnlyOneNewManualRun(){
-        assertEquals(3L,KitWorkflow.uniqueNewRun(setOf(1L,2L),listOf(3L,2L,1L)))
-        assertNull(KitWorkflow.uniqueNewRun(setOf(1L,2L),listOf(2L,1L)))
-        assertNull(KitWorkflow.uniqueNewRun(setOf(1L,2L),listOf(4L,3L,2L,1L)))
+    private val source="mykit/src/main/java/component.kt"
+    private val destination="vendor/mykit/component.kt"
+    private val baseline="a".repeat(40)
+    private fun spec()=JSONObject("""{"legacyLock":"mykit-update.lock.json","files":[{"source":"$source","destination":"$destination","baseline":"$baseline"}]}""")
+    private fun allowed()=JSONObject("""{"legacyLock":"mykit-update.lock.json","files":[{"source":"$source","destination":"$destination"}]}""")
+    @Test fun permitsExactReviewedMapping(){
+        KitDistributionPolicy.approveGroup(spec(),allowed())
+        assertTrue(KitDistributionPolicy.eligible("mythink"))
+        assertTrue(KitDistributionPolicy.eligible("myplan"))
+        assertFalse(KitDistributionPolicy.eligible("mydev"))
+        assertFalse(KitDistributionPolicy.eligible("mysoul"))
+        assertFalse(KitDistributionPolicy.eligible("mydiary"))
     }
-    @Test fun confirmsOnlyEligibleHostSourceWritesAndSeparateRelease(){
-        assertTrue(KitWorkflow.confirmation.contains("自动同步且无冲突"))
+    @Test fun refusesChangedDestinationAndManualGroup(){
+        val changed=spec()
+        changed.getJSONArray("files").getJSONObject(0).put("destination","README.md")
+        assertTrue(runCatching{KitDistributionPolicy.approveGroup(changed,allowed())}.isFailure)
+        assertTrue(runCatching{KitDistributionPolicy.approveGroup(spec().put("manual",true),allowed())}.isFailure)
+    }
+    @Test fun refusesChangedLockProfileOrInvalidBaseline(){
+        assertTrue(runCatching{KitDistributionPolicy.approveGroup(spec().put("legacyLock","other.json"),allowed())}.isFailure)
+        for(pair in listOf("profile" to "game","baseline" to "invalid")){
+            val changed=spec()
+            changed.getJSONArray("files").getJSONObject(0).put(pair.first,pair.second)
+            assertTrue(runCatching{KitDistributionPolicy.approveGroup(changed,allowed())}.isFailure)
+        }
+    }
+    @Test fun confirmationDescribesExplicitScopeAndIndependentRelease(){
+        assertTrue(KitWorkflow.confirmation.contains("只分发你选择的仓库"))
+        assertTrue(KitWorkflow.confirmation.contains("本机 PAT"))
         assertTrue(KitWorkflow.confirmation.contains("各仓库仍由自己的工作流构建和发布"))
-        assertTrue(KitWorkflow.confirmation.contains("不受本机隐藏设置影响"))
-    }
-    @Test fun successDoesNotClaimAllHostsUpdated(){
-        assertTrue(KitWorkflow.resultMessage("success").contains("冲突"))
-        assertTrue(KitWorkflow.resultMessage("failure").contains("失败"))
-        assertTrue(KitWorkflow.resultMessage("cancelled").contains("取消"))
     }
 }

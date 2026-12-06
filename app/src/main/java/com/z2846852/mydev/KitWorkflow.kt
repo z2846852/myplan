@@ -1,84 +1,199 @@
 package com.z2846852.mydev
 
 import android.content.Context
+import android.util.Base64
 import com.z2846852.mykit.GitHubClient
 import com.z2846852.mykit.GitHubRequestStats
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Dispatch the central workflow; never overwrite host files from the phone. */
+/** Exact reviewed export mappings; a registry change cannot silently enlarge public exports. */
+internal object KitDistributionPolicy {
+    const val SOURCE="z2846852/mykit"
+    val hosts=setOf("myplan","mythink","mywork","tablegame")
+    fun list(a:JSONArray):List<JSONObject> = (0 until a.length()).map{a.getJSONObject(it)}
+    fun validSha(s:String)=s.matches(Regex("[a-f0-9]{40}"))
+    fun approveGroup(spec:JSONObject,allowed:JSONObject){
+        require(!spec.has("manual")){"组件需人工审核"}
+        require(spec.optString("legacyLock","")==allowed.optString("legacyLock","")){"锁文件范围变化，需审核"}
+        fun key(f:JSONObject)=listOf(f.getString("source"),f.getString("destination"),f.optString("profile",""))
+        val actual=list(spec.getJSONArray("files"))
+        val expected=list(allowed.getJSONArray("files"))
+        require(actual.isNotEmpty()&&actual.size==expected.size&&actual.map(::key).toSet().size==actual.size&&actual.map(::key).toSet()==expected.map(::key).toSet()){"组件映射变化，需审核"}
+        require(actual.all{validSha(it.getString("baseline"))}){"无效基线"}
+    }
+    fun eligible(name:String)=name in hosts
+}
+
+/** My Plan writes only explicitly selected hosts, using its existing device PAT.
+ * Every host is one non-forced Git commit, including component and lock updates. */
 internal class KitWorkflow(private val context:Context,private val token:String){
     companion object {
-        const val PAGE="https://github.com/z2846852/mykit/actions/workflows/snapshot-sync.yml"
-        private const val REPO="z2846852/mykit"
-        private const val PATH="/actions/workflows/snapshot-sync.yml"
-        const val confirmation="这不是各仓库的版本更新。My Kit 会把公共组件写入登记为自动同步且无冲突的仓库；范围不受本机隐藏设置影响。各仓库仍由自己的工作流构建和发布。未配置 My Kit 的跨仓库写入凭据时，分发不会执行。"
-        fun uniqueNewRun(before:Set<Long>,after:List<Long>):Long?=
-            after.distinct().filterNot{it in before}.singleOrNull()
-        fun resultMessage(conclusion:String):String=when(conclusion){
-            "success"->"分发工作流成功；仍可能有冲突或人工审核项"
-            "failure"->"组件分发失败；查看 GitHub 的失败步骤，不要直接重试"
-            "cancelled"->"分发已取消；请检查各仓库组件状态"
-            else->"分发工作流结束："+conclusion
-        }
+        const val PAGE="https://github.com/z2846852/myplan/actions"
+        const val confirmation="只分发你选择的仓库。My Plan 使用本机 PAT，将已通过 My Kit 测试且无冲突的组件和锁文件一次提交。各仓库仍由自己的工作流构建和发布。不会强制覆盖或更新未选仓库。"
+        private const val KIT=KitDistributionPolicy.SOURCE
+        private const val LOCK="mykit-components.lock.json"
     }
-    private val client=GitHubClient(context,REPO)
-    private fun runs():List<Long>{
-        val a=client.getJson(PATH+"/runs?event=workflow_dispatch&branch=main&per_page=30",token).getJSONArray("workflow_runs")
-        return (0 until a.length()).map{a.getJSONObject(it).getLong("id")}
+    private fun api(repo:String,path:String)=GitHubClient(context,repo).getJson(path,token,16_000_000)
+    private fun sha(value:String):String=value.also{require(KitDistributionPolicy.validSha(it)){"无效 Git SHA"}}
+    private fun head(repo:String)=sha(api(repo,"/git/ref/heads/main").getJSONObject("object").getString("sha"))
+    private fun tree(repo:String,treeSha:String):Map<String,JSONObject>{
+        val j=api(repo,"/git/trees/"+sha(treeSha)+"?recursive=1")
+        require(!j.optBoolean("truncated")){"文件树不完整"}
+        return KitDistributionPolicy.list(j.getJSONArray("tree")).filter{it.getString("type")=="blob"}.associateBy{it.getString("path")}
     }
-    private fun dispatch():Long?{
-        require(token.isNotBlank()){"请配置 MyKit Actions 写权限的 PAT"}
-        val c=(URL(client.repositoryUrl+PATH+"/dispatches").openConnection() as HttpURLConnection).apply{
-            requestMethod="POST";instanceFollowRedirects=false;connectTimeout=15000;readTimeout=30000;doOutput=true
-            setRequestProperty("User-Agent","MyDev")
+    private fun file(repo:String,path:String,rev:String):ByteArray{
+        require(path.matches(Regex("[A-Za-z0-9_./-]+"))&&!path.startsWith("/")&&path.split('/').none{it==".."||it=="."||it.isEmpty()}){"无效路径"}
+        val f=api(repo,"/contents/"+path+"?ref="+sha(rev))
+        require(f.getString("type")=="file"&&f.getString("encoding")=="base64"&&!f.has("target")){"不支持的文件类型"}
+        val bytes=Base64.decode(f.getString("content"),Base64.DEFAULT)
+        require(KitCompare.blobSha(bytes)==sha(f.getString("sha"))){"内容校验失败"}
+        return bytes
+    }
+    private fun utf8(bytes:ByteArray):String=String(bytes,Charsets.UTF_8).also{require(it.toByteArray(Charsets.UTF_8).contentEquals(bytes)){"不支持非 UTF-8 组件"}}
+    private fun json(repo:String,path:String,rev:String)=JSONObject(utf8(file(repo,path,rev)))
+    private fun write(repo:String,path:String,method:String,body:JSONObject):JSONObject{
+        require(repo.startsWith("z2846852/")&&KitDistributionPolicy.eligible(repo.substringAfter('/')))
+        require((method=="POST"&&path in setOf("/git/blobs","/git/trees","/git/commits"))||(method=="PATCH"&&path=="/git/refs/heads/main"))
+        check(!Thread.currentThread().isInterrupted)
+        val client=GitHubClient(context,repo)
+        val c=(URL(client.repositoryUrl+path).openConnection() as HttpURLConnection).apply{
+            requestMethod=method;instanceFollowRedirects=false;connectTimeout=15000;readTimeout=60000;doOutput=true
+            setRequestProperty("User-Agent","MyPlan")
             setRequestProperty("Accept","application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version","2022-11-28")
             setRequestProperty("Authorization","Bearer "+token)
             setRequestProperty("Content-Type","application/json; charset=utf-8")
         }
         try{
-            val data=JSONObject().put("ref","main").toString().toByteArray(Charsets.UTF_8)
+            val data=body.toString().toByteArray(Charsets.UTF_8)
             c.setFixedLengthStreamingMode(data.size)
             c.outputStream.use{it.write(data)}
             val status=c.responseCode
-            GitHubRequestStats.record(context,"kit-dispatch",status)
-            if(status==204)return null
-            if(status in 200..299){
-                return runCatching{JSONObject(c.inputStream.bufferedReader().use{it.readText()}).optLong("workflow_run_id",0)}.getOrNull()?.takeIf{it>0}
-            }
-            throw GitHubClient.HttpError(status,c.getHeaderField("Retry-After"))
+            GitHubRequestStats.record(context,"kit-distribution",status)
+            if(status !in 200..299)throw GitHubClient.HttpError(status,c.getHeaderField("Retry-After"))
+            return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})
         }finally{c.disconnect()}
     }
-    fun sync(progress:(String,String)->Unit):String{
-        require(token.isNotBlank()){"请配置 MyKit Actions 写权限的 PAT"}
-        val before=runs().toSet()
-        var runId=dispatch()
-        progress("同步请求已受理，等待工作流出现",PAGE)
-        // GitHub's 204 dispatch API does not return a run ID. Do not guess when several new manual runs appear.
-        for(attempt in 0 until 60){
-            if(Thread.currentThread().isInterrupted)throw InterruptedException()
-            if(runId==null){
-                val after=runs()
-                val fresh=after.distinct().filterNot{it in before}
-                if(fresh.size>1)return "同步已触发；出现多个手动运行，无法可靠对应，请查看工作流"
-                runId=uniqueNewRun(before,after)
+    private fun blob(repo:String,path:String,mode:String,data:ByteArray):JSONObject{
+        require(mode in setOf("100644","100755")){"不支持符号链接或非普通文件"}
+        val expected=KitCompare.blobSha(data)
+        val actual=sha(write(repo,"/git/blobs","POST",JSONObject().put("encoding","base64").put("content",Base64.encodeToString(data,Base64.NO_WRAP))).getString("sha"))
+        require(actual==expected){"Git blob 校验失败"}
+        return JSONObject().put("path",path).put("mode",mode).put("type","blob").put("sha",actual)
+    }
+    private fun bytes(j:JSONObject)=(j.toString(2)+"\n").toByteArray(Charsets.UTF_8)
+    private fun sourceReady(rev:String){
+        val meta=api(KIT,"")
+        require(meta.getString("full_name").equals(KIT,true)&&meta.optBoolean("private")&&meta.getString("default_branch")=="main"){"My Kit 身份或可见性变化"}
+        require(head(KIT)==rev){"My Kit 已变化，请先刷新依赖"}
+        val runs=api(KIT,"/actions/workflows/quality.yml/runs?head_sha="+rev+"&status=success&per_page=30").getJSONArray("workflow_runs")
+        require(KitDistributionPolicy.list(runs).any{it.optString("head_sha")==rev&&it.optString("conclusion")=="success"}){"My Kit 当前提交尚无同源 quality 成功证据"}
+    }
+    private fun syncHost(name:String,host:JSONObject,allowed:JSONObject,rev:String,sourceTree:Map<String,JSONObject>):String{
+        val repo="z2846852/"+name
+        val meta=api(repo,"")
+        require(meta.getString("full_name").equals(repo,true)&&!meta.optBoolean("archived")&&meta.getString("default_branch")=="main"&&host.getString("branch")=="main"){"目标仓库已归档或身份/分支变化"}
+        require(meta.optJSONObject("permissions")?.optBoolean("push",true)!=false){"PAT 无写权限"}
+        val parent=head(repo)
+        val baseTree=sha(api(repo,"/git/commits/"+parent).getJSONObject("tree").getString("sha"))
+        val files=tree(repo,baseTree)
+        fun mode(path:String)=files[path]?.getString("mode")?:error("目标缺失 "+path)
+        val lock=if(LOCK in files)json(repo,LOCK,parent)else JSONObject().put("schema",1).put("source",KIT).put("files",JSONObject())
+        require(lock.getInt("schema")==1&&lock.getString("source")==KIT){"无效组件锁"}
+        val saved=lock.getJSONObject("files")
+        val pending=linkedMapOf<String,Pair<String,ByteArray>>()
+        val groups=host.getJSONObject("groups")
+        val permitted=allowed.getJSONObject("groups")
+        val seen=hashSetOf<String>()
+        val sourceCache=mutableMapOf<String,ByteArray>()
+        fun rendered(f:JSONObject):ByteArray{
+            val p=f.getString("source")
+            val raw=sourceCache.getOrPut(p){
+                val data=file(KIT,p,rev)
+                require(KitCompare.blobSha(data)==sourceTree[p]?.getString("sha")){"源快照不一致"}
+                data
             }
-            val id=runId
-            if(id!=null){
-                val url="https://github.com/"+REPO+"/actions/runs/"+id
-                val run=client.getJson("/actions/runs/"+id,token)
-                val status=run.optString("status")
-                if(status=="completed"){
-                    val message=resultMessage(run.optString("conclusion","unknown"))
-                    progress("分发工作流已结束，正在核对依赖…",url)
-                    return message
-                }
-                progress(if(status=="in_progress")"同步执行中…" else "同步排队中…",url)
-            }
-            Thread.sleep(5000)
+            if(!f.has("profile"))return raw
+            val profile=json(KIT,"compat/legacy-native/profiles.json",rev).getJSONObject(f.getString("profile"))
+            return Regex("@([A-Z_0-9]+)@").replace(utf8(raw)){profile.getString(it.groupValues[1])}.toByteArray(Charsets.UTF_8)
         }
-        return "已触发同步；等待超时，工作流可能仍在运行，请查看运行状态"
+        for(group in groups.keys().asSequence().sorted()){
+            val spec=groups.getJSONObject(group)
+            if(spec.has("manual"))continue
+            val rule=permitted.optJSONObject(group)?:error("组件 "+group+" 未经分发审核")
+            KitDistributionPolicy.approveGroup(spec,rule)
+            val targets=linkedMapOf<String,String>()
+            var changed=false
+            for(f in KitDistributionPolicy.list(spec.getJSONArray("files"))){
+                val path=f.getString("destination")
+                val source=f.getString("source")
+                require(seen.add(path)&&path!=LOCK){"重复或非法目标路径"}
+                val data=rendered(f)
+                val desired=KitCompare.blobSha(data)
+                val actual=files[path]?.getString("sha")
+                val prior=saved.optJSONObject(path)
+                if(prior!=null)require(prior.getString("source")==source){"锁来源变化 "+path}
+                val baseline=sha(prior?.getString("sha")?:f.getString("baseline"))
+                val state=KitCompare.state(actual,desired,baseline)
+                require(state!=KitState.CONFLICT){"宿主冲突/缺失： "+path+"；未写入"}
+                targets[path]=desired
+                if(state==KitState.OUTDATED){
+                    pending[path]=mode(path) to data
+                    changed=true
+                }
+                if(state==KitState.OUTDATED||prior==null)saved.put(path,JSONObject().put("sha",desired).put("source",source).put("commit",rev))
+            }
+            val legacyPath=spec.optString("legacyLock","")
+            if(changed&&legacyPath.isNotEmpty()){
+                require(legacyPath in setOf("mykit-update.lock.json","mykit-calendar.lock.json")&&seen.add(legacyPath)){"非法历史锁"}
+                val legacy=json(repo,legacyPath,parent)
+                require(legacy.getString("source")==KIT){"历史锁来源变化"}
+                legacy.put("commit",rev)
+                if(legacy.has("files"))for(row in KitDistributionPolicy.list(legacy.getJSONArray("files"))){
+                    targets[row.getString("destination")]?.let{row.put("sha",it)}
+                }else if(legacy.has("sha")){
+                    legacy.put("sha",targets[legacy.getString("destination")]?:error("历史锁目标不匹配"))
+                }
+                pending[legacyPath]=mode(legacyPath) to bytes(legacy)
+            }
+        }
+        if(pending.isEmpty())return "无需更新"
+        pending[LOCK]=(files[LOCK]?.getString("mode")?:"100644") to bytes(lock)
+        // Revalidate both refs before constructing the commit, and again before publishing it.
+        require(head(KIT)==rev&&head(repo)==parent){"源或宿主已更新，请刷新"}
+        val entries=JSONArray()
+        for((path,pair) in pending)entries.put(blob(repo,path,pair.first,pair.second))
+        val t=sha(write(repo,"/git/trees","POST",JSONObject().put("base_tree",baseTree).put("tree",entries)).getString("sha"))
+        val c=sha(write(repo,"/git/commits","POST",JSONObject().put("message","chore(mykit): sync reviewed snapshots "+rev.take(12)).put("tree",t).put("parents",JSONArray().put(parent))).getString("sha"))
+        require(head(KIT)==rev&&head(repo)==parent){"源或宿主已更新；未更新分支"}
+        val result=write(repo,"/git/refs/heads/main","PATCH",JSONObject().put("sha",c).put("force",false))
+        require(result.getJSONObject("object").getString("sha")==c){"分支更新结果未知，请刷新核对"}
+        return "源码已同步 "+c.take(8)+"；构建/发布待查"
+    }
+    fun sync(repos:List<String>,expectedSha:String,progress:(String,String)->Unit):String{
+        require(token.isNotBlank()){"请配置设备 PAT：My Kit 读、目标 Contents 写、Actions 读"}
+        require(repos.isNotEmpty()&&repos.distinct().size==repos.size&&repos.all{it.startsWith("z2846852/")&&KitDistributionPolicy.eligible(it.substringAfter('/'))}){"未登记或非法目标"}
+        val rev=sha(expectedSha)
+        progress("核对 My Kit 测试和固定快照",PAGE)
+        sourceReady(rev)
+        val registry=json(KIT,"dependencies/hosts.json",rev)
+        require(registry.getInt("schema")==1&&registry.getString("source")==KIT)
+        val hosts=registry.getJSONObject("hosts")
+        val allow=JSONObject(context.assets.open("kit-distribution-allowlist.json").bufferedReader(Charsets.UTF_8).use{it.readText()})
+        val sourceTree=tree(KIT,sha(api(KIT,"/git/commits/"+rev).getJSONObject("tree").getString("sha")))
+        val notes=mutableListOf<String>()
+        for(repo in repos){
+            check(!Thread.currentThread().isInterrupted)
+            val name=repo.substringAfter('/')
+            val url="https://github.com/"+repo+"/actions"
+            progress("正在核对/分发 "+name,url)
+            val result=runCatching{syncHost(name,hosts.getJSONObject(name),allow.getJSONObject(name),rev,sourceTree)}
+            notes.add(name+"： "+result.getOrElse{"未确认同步 · "+(it.message?: "未知错误")})
+            progress(notes.joinToString("\n"),url)
+        }
+        return notes.joinToString("\n")
     }
 }
