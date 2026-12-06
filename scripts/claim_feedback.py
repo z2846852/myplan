@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """CAS-backed task claims for My Dev. No background runner."""
 import argparse, base64, datetime, json, os, sys, urllib.request, urllib.error, urllib.parse, uuid
-URL="https://api.github.com/repos/z2846852/mydev/contents/data/requirements/inbox.json"
+URL="https://api.github.com/repos/z2846852/mydiary/contents/data/mydev/requirements/inbox.json"
 def now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 def target(row):
-    return None if row.get("unassigned") else (row.get("target_repo") or "z2846852/mydev").lower()
+    return None if row.get("unassigned") else (row.get("target_repo") or "z2846852/myplan").lower()
 def transition(doc, action, owner, id=None, state=None, note="", timestamp=None, project=None, question=None):
     timestamp=timestamp or now()
     rows=doc["items"]
@@ -51,20 +51,14 @@ def request(method,payload=None,url=URL,branch=None):
     with urllib.request.urlopen(req,timeout=30) as response: return json.load(response)
 
 def load_inbox():
-    url,branch=URL,"main"
+    meta=request("GET",url=DIARY_BASE)
+    if meta.get("full_name","").lower()!="z2846852/mydiary" or meta.get("private") is not True or meta.get("visibility")!="private":
+        raise ValueError("My Plan inbox must be private My Diary")
+    branch=meta.get("default_branch")
+    if not branch: raise ValueError("mydiary default branch is unavailable")
+    url=DIARY_BASE+"/contents/"+DIARY_PATH
     remote=request("GET",url=url,branch=branch)
     doc=json.loads(base64.b64decode(remote["content"]))
-    if doc.get("schema_version")==2:
-        if doc != {"schema_version":2,"storage":"private-mydiary","repo":"z2846852/mydiary","path":DIARY_PATH}:
-            raise ValueError("invalid My Dev inbox migration pointer")
-        meta=request("GET",url=DIARY_BASE)
-        if meta.get("full_name","").lower()!="z2846852/mydiary" or meta.get("private") is not True or meta.get("visibility")!="private":
-            raise ValueError("My Dev inbox can only be moved to the designated private mydiary")
-        branch=meta.get("default_branch")
-        if not branch: raise ValueError("mydiary default branch is unavailable")
-        url=DIARY_BASE+"/contents/"+DIARY_PATH
-        remote=request("GET",url=url,branch=branch)
-        doc=json.loads(base64.b64decode(remote["content"]))
     if doc.get("schema_version")!=1 or not isinstance(doc.get("items"),list):
         raise ValueError("invalid My Dev feedback document")
     return url,branch,remote,doc
