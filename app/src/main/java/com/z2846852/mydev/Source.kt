@@ -41,6 +41,13 @@ class Source(private val context:Context,private val token:String) {
     }
     internal fun requirementDocument(repo:String,knownBranch:String?=null):RequirementDocument{
         require(ArchivePath.validRepo(repo))
+        if(repo.equals(FeedbackInbox.ACTIVE_REPO,true)){
+            require(token.isNotBlank()){"请配置可读取私有 mydiary 的 PAT"}
+            val diaryBranch=FeedbackInbox.privateDiaryBranch(client(FeedbackInbox.DIARY_REPO).repositoryInfo(token))
+            val moved=readFeedbackFile(FeedbackInbox.DIARY_REPO,FeedbackInbox.DIARY_PATH,diaryBranch)
+            FeedbackInbox.document(moved.text)
+            return moved.copy(branch="main",diaryBranch=diaryBranch)
+        }
         val branch=knownBranch?.takeIf{it.isNotBlank()}?:repoMeta(repo).branch
         require(branch.isNotBlank()){"仓库没有默认分支"}
         val f=client(repo).getJson("/contents/docs/REQUIREMENTS.md?ref="+enc(branch),token,4_000_000)
@@ -108,14 +115,16 @@ class Source(private val context:Context,private val token:String) {
     }
     internal fun syncFeedback(repo:String,draft:RequirementDraft,knownRemote:RequirementDocument?=null):RequirementDocument{
         require(ArchivePath.validRepo(repo)&&token.isNotBlank()){"请配置 Contents: Read and write PAT"}
-        val branch=if(repo.equals(FeedbackInbox.LEGACY_REPO,true))"main" else checkTarget(repo)
+        require(!repo.equals(FeedbackInbox.LEGACY_REPO,true)){"旧仓库已退役，请更新应用"}
+        val branch=if(repo.equals(FeedbackInbox.ACTIVE_REPO,true))"main" else checkTarget(repo)
         val remote=knownRemote?:feedbackDocument(repo,branch)
         require(branch==remote.branch&&(draft.branch.isBlank()||draft.branch==branch)){"默认分支已变化"}
         val physicalBranch=remote.diaryBranch?.also{
-            require(repo.equals(FeedbackInbox.LEGACY_REPO,true))
+            require(repo.equals(FeedbackInbox.ACTIVE_REPO,true))
             val checked=FeedbackInbox.privateDiaryBranch(client(FeedbackInbox.DIARY_REPO).repositoryInfo(token))
             require(checked==it&&remote.sha.isNotBlank()){"mydiary 目标变化，请刷新"}
         }?:branch
+        require(!repo.equals(FeedbackInbox.ACTIVE_REPO,true)||remote.diaryBranch!=null){"中央反馈必须写入私有 My Diary"}
         val physicalRepo=if(remote.diaryBranch!=null)FeedbackInbox.DIARY_REPO else repo
         val physicalPath=if(remote.diaryBranch!=null)FeedbackInbox.DIARY_PATH else FeedbackInbox.PATH
         val merged=FeedbackInbox.merge(draft.original,draft.edited,remote.text)
