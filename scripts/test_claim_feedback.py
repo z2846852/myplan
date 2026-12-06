@@ -6,27 +6,26 @@ def envelope(doc):
     return {"content":base64.b64encode(json.dumps(doc).encode()).decode(),"sha":"0"*40}
 
 class StorageTest(unittest.TestCase):
-    pointer={"schema_version":2,"storage":"private-mydiary","repo":"z2846852/mydiary","path":DIARY_PATH}
     doc={"schema_version":1,"items":[]}
     meta={"full_name":"z2846852/mydiary","private":True,"visibility":"private","default_branch":"master"}
 
-    def test_staged_destination_inactive_while_old_live(self):
-        with patch("claim_feedback.request",return_value=envelope(self.doc)) as call:
-            self.assertEqual(load_inbox()[:2],(URL,"main"))
-            self.assertEqual(call.call_count,1)
-
-    def test_pointer_routes_only_to_verified_private_target(self):
-        with patch("claim_feedback.request",side_effect=[envelope(self.pointer),self.meta,envelope(self.doc)]) as call:
-            self.assertEqual(load_inbox()[:2],(DIARY_BASE+"/contents/"+DIARY_PATH,"master"))
-            self.assertEqual(call.call_count,3)
-
-    def test_refuses_forged_pointer_or_public_destination(self):
-        with patch("claim_feedback.request",return_value=envelope(dict(self.pointer,path="private-journal.txt"))) as call:
-            with self.assertRaises(ValueError): load_inbox()
-            self.assertEqual(call.call_count,1)
-        with patch("claim_feedback.request",side_effect=[envelope(self.pointer),dict(self.meta,private=False)]) as call:
-            with self.assertRaises(ValueError): load_inbox()
+    def test_reads_private_inbox_directly_without_legacy_repository(self):
+        with patch("claim_feedback.request",side_effect=[self.meta,envelope(self.doc)]) as call:
+            self.assertEqual(load_inbox()[:2],(URL,"master"))
             self.assertEqual(call.call_count,2)
+            self.assertEqual(call.call_args_list[0].kwargs["url"],DIARY_BASE)
+            self.assertEqual(call.call_args_list[1].kwargs["url"],DIARY_BASE+"/contents/"+DIARY_PATH)
+
+    def test_refuses_wrong_or_public_destination_before_reading_data(self):
+        for meta in (dict(self.meta,private=False),dict(self.meta,visibility="public"),dict(self.meta,full_name="other/diary"),dict(self.meta,default_branch="")):
+            with patch("claim_feedback.request",return_value=meta) as call:
+                with self.assertRaises(ValueError): load_inbox()
+                self.assertEqual(call.call_count,1)
+
+    def test_rejects_migration_pointer_as_live_private_data(self):
+        pointer={"schema_version":2,"storage":"private-mydiary","repo":"z2846852/mydiary","path":DIARY_PATH}
+        with patch("claim_feedback.request",side_effect=[self.meta,envelope(pointer)]):
+            with self.assertRaises(ValueError): load_inbox()
 
 class ClaimTest(unittest.TestCase):
     def test_parallel_claims_and_release(self):
