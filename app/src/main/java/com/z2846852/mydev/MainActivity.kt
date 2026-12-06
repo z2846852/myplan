@@ -94,6 +94,13 @@ class MainActivity:Activity() {
     private var vaultError=""
     private var owner="z2846852"
     override fun onCreate(state:Bundle?){super.onCreate(state)
+        val oldVersionPrefs=getSharedPreferences("mykit-update-z2846852:mydev",MODE_PRIVATE)
+        val nextVersionPrefs=getSharedPreferences("mykit-update-z2846852:myplan",MODE_PRIVATE)
+        if(!nextVersionPrefs.contains("observed_version")){
+            oldVersionPrefs.getString("observed_version",null)
+                ?.takeIf{it.matches(Regex("""0[.]1[.]\d+"""))}
+                ?.let{nextVersionPrefs.edit().putString("observed_version",it).commit()}
+        }
         updater.recordInstalledVersion()
         owner=prefs.getString("owner","z2846852")?:"z2846852"
         try{token=vault.read("pat")?:""}catch(e:Exception){vaultError="凭据无法解密，请重新配置 PAT"}
@@ -244,7 +251,7 @@ class MainActivity:Activity() {
         header.addView(title,LinearLayout.LayoutParams(0,dp(48),1f))
         if(n==1)header.addView(diaryTap("巡检","查看仓库巡检报告",13f){showWatch()},LinearLayout.LayoutParams(dp(49),dp(48)))
         header.addView(diaryTap("设置","设置",13f){settings()},LinearLayout.LayoutParams(dp(48),dp(48)))
-        header.addView(diaryTap("更新","检查并更新 MyDev",13f){updater.checkAndUpdate()},LinearLayout.LayoutParams(dp(48),dp(48)))
+        header.addView(diaryTap("更新","检查并更新 My Plan",13f){updater.checkAndUpdate()},LinearLayout.LayoutParams(dp(48),dp(48)))
         boardUploadSlot=if(n==6)LinearLayout(this).apply{
             gravity=Gravity.CENTER_VERTICAL;header.addView(this,LinearLayout.LayoutParams(-2,dp(48)))
         }else null
@@ -338,7 +345,7 @@ class MainActivity:Activity() {
         var busy=false
         var note=""
         val selected=linkedSetOf<Pair<String,String>>()
-        val captureRepo="$account/mydev"
+        val captureRepo="$account/myplan"
         val captureKey="idea-capture/"+account.lowercase(java.util.Locale.ROOT)
         val reviewKey="board-review-outbox/"+account.lowercase(java.util.Locale.ROOT)
         val reviewSelected=linkedSetOf<Pair<String,String>>()
@@ -948,7 +955,7 @@ class MainActivity:Activity() {
 
     private fun historyScreen(){
         val current=generation
-        val captureRepo="$owner/mydev"
+        val captureRepo="$owner/myplan"
         val excluded=bulkExcluded(owner)
         val localRows=runCatching{JSONArray(prefs.getString("board-review-outbox/"+owner.lowercase(java.util.Locale.ROOT),"[]")?:"[]")}.getOrDefault(JSONArray())
         val staged=(0 until localRows.length()).mapNotNull{i->runCatching{PendingReview.parse(localRows.getJSONObject(i))}.getOrNull()}.associateBy{it.item.id}
@@ -1231,15 +1238,17 @@ class MainActivity:Activity() {
         }
     }
     private fun withActiveThink(account:String,repos:List<RepoMeta>):List<RepoMeta>{
-        if(!BulkRefreshPolicy.includeSuccessor(account)||repos.any{it.name.equals(BulkRefreshPolicy.ACTIVE_THINK,true)})return repos
-        return repos+RepoMeta(BulkRefreshPolicy.ACTIVE_THINK,"","main")
+        if(!BulkRefreshPolicy.includeSuccessor(account))return repos
+        val active=repos.filterNot{BulkRefreshPolicy.isRetired(it.name)}
+        return active+listOf(BulkRefreshPolicy.ACTIVE_THINK,BulkRefreshPolicy.ACTIVE_PLAN)
+            .filter{repo->active.none{it.name.equals(repo,true)}}.map{RepoMeta(it,"","main")}
     }
     private fun bulkExcluded(account:String):Set<String>{
         val key=BulkRefreshPolicy.preferenceKey(account)
         val old=prefs.getStringSet(key,emptySet()).orEmpty().toSet()
-        val first=BulkRefreshPolicy.includeSuccessor(account)&&!prefs.getBoolean("think_roster_v1",false)
+        val first=BulkRefreshPolicy.includeSuccessor(account)&&!prefs.getBoolean("successor_roster_v2",false)
         val normalized=BulkRefreshPolicy.migrationExclusions(account,old,first)
-        if(first)prefs.edit().putStringSet(key,normalized).putBoolean("think_roster_v1",true).apply()
+        if(first)prefs.edit().putStringSet(key,normalized).putBoolean("successor_roster_v2",true).apply()
         return normalized
     }
     private fun bulkExclusionSettings(account:String,done:()->Unit){
@@ -1792,7 +1801,7 @@ class MainActivity:Activity() {
     }
     private fun feedbackPanel(repo:String,parent:LinearLayout,newIdea:Boolean=false,ideaId:String?=null){
         var pendingIdeaId=ideaId
-        val storageRepo="$owner/mydev"
+        val storageRepo="$owner/myplan"
         val suffix=repo.lowercase(java.util.Locale.ROOT)
         val key="central-feedback-inbox/"+suffix
         var draft=try{
