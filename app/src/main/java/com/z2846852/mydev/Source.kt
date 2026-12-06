@@ -41,13 +41,6 @@ class Source(private val context:Context,private val token:String) {
     }
     internal fun requirementDocument(repo:String,knownBranch:String?=null):RequirementDocument{
         require(ArchivePath.validRepo(repo))
-        if(repo.equals(FeedbackInbox.ACTIVE_REPO,true)){
-            require(token.isNotBlank()){"请配置可读取私有 mydiary 的 PAT"}
-            val diaryBranch=FeedbackInbox.privateDiaryBranch(client(FeedbackInbox.DIARY_REPO).repositoryInfo(token))
-            val moved=readFeedbackFile(FeedbackInbox.DIARY_REPO,FeedbackInbox.DIARY_PATH,diaryBranch)
-            FeedbackInbox.document(moved.text)
-            return moved.copy(branch="main",diaryBranch=diaryBranch)
-        }
         val branch=knownBranch?.takeIf{it.isNotBlank()}?:repoMeta(repo).branch
         require(branch.isNotBlank()){"仓库没有默认分支"}
         val f=client(repo).getJson("/contents/docs/REQUIREMENTS.md?ref="+enc(branch),token,4_000_000)
@@ -95,6 +88,9 @@ class Source(private val context:Context,private val token:String) {
     }
     internal fun feedbackDocument(repo:String,knownBranch:String?=null):RequirementDocument{
         require(ArchivePath.validRepo(repo))
+        FeedbackInbox.activeDocument(repo,token.isNotBlank(),{ target ->
+            client(target).repositoryInfo(token)
+        },::readFeedbackFile)?.let{return it}
         val branch=knownBranch?.takeIf{it.isNotBlank()}?:repoMeta(repo).branch
         require(branch.isNotBlank()){"仓库没有默认分支"}
         val old=try{readFeedbackFile(repo,FeedbackInbox.PATH,branch)}

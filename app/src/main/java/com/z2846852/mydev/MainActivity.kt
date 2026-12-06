@@ -939,7 +939,7 @@ class MainActivity:Activity() {
                             runCatching{reconcileCaptures(cards)}
                             projects?.let{dashboardCache.saveRepos(account,it)}
                             "中央看板刷新完成 · "+cards.size+" 条"
-                        },{"刷新失败，保留旧缓存"})
+                        },{error->SyncDiagnostic.boardRefreshMessage(error)})
                         boardRefreshObserver?.invoke(message)
                     }else boardRefreshObserver?.invoke("")
                 }

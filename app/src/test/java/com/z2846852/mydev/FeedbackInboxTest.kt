@@ -4,6 +4,41 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FeedbackInboxTest {
+    @Test fun activeBoardReadsOnlyPrivateDiaryAndKeepsLogicalBranch(){
+        val info=org.json.JSONObject().put("full_name",FeedbackInbox.DIARY_REPO).put("private",true)
+            .put("visibility","private").put("default_branch","master")
+        val content=FeedbackInbox.add(FeedbackInbox.empty,"test fixture")
+        val calls=mutableListOf<String>()
+        val doc=FeedbackInbox.activeDocument(FeedbackInbox.ACTIVE_REPO,true,{repo->
+            calls.add(repo);info
+        },{repo,path,branch->
+            calls.add("$repo/$path@$branch")
+            RequirementDocument(branch,"a".repeat(40),content)
+        })!!
+        assertEquals(listOf(FeedbackInbox.DIARY_REPO,
+            FeedbackInbox.DIARY_REPO+"/"+FeedbackInbox.DIARY_PATH+"@master"),calls)
+        assertEquals("main",doc.branch)
+        assertEquals("master",doc.diaryBranch)
+        assertEquals(content,doc.text)
+        assertEquals(1,FeedbackInbox.rows(doc.text).size)
+    }
+    @Test fun activeBoardDoesNotFallBackToPublicStorage(){
+        val info=org.json.JSONObject().put("full_name",FeedbackInbox.DIARY_REPO).put("private",true)
+            .put("visibility","private").put("default_branch","master")
+        val readInfo:(String)->org.json.JSONObject={info}
+        val neverRead:(String,String,String)->RequirementDocument={_,_,_->error("unexpected read")}
+        assertNull(FeedbackInbox.activeDocument("other/repo",true,readInfo,neverRead))
+        assertTrue(runCatching{FeedbackInbox.activeDocument(FeedbackInbox.ACTIVE_REPO,false,readInfo,neverRead)}
+            .exceptionOrNull() is IllegalArgumentException)
+        info.put("private",false)
+        assertTrue(runCatching{FeedbackInbox.activeDocument(FeedbackInbox.ACTIVE_REPO,true,readInfo,neverRead)}
+            .exceptionOrNull() is IllegalArgumentException)
+        info.put("private",true)
+        assertTrue(runCatching{FeedbackInbox.activeDocument(FeedbackInbox.ACTIVE_REPO,true,readInfo){_,_,_->
+            throw java.io.IOException("unavailable")
+        }}.exceptionOrNull() is java.io.IOException)
+    }
+
     @Test fun recognizesOnlyFixedMigrationPointer(){
         val marker="""{"schema_version":2,"storage":"private-mydiary","repo":"z2846852/mydiary","path":"data/mydev/requirements/inbox.json"}"""
         assertFalse(FeedbackInbox.hasDiaryPointer(FeedbackInbox.empty))

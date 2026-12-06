@@ -29,6 +29,17 @@ internal object FeedbackInbox {
             info.optString("visibility","private")=="private"){"myplan 数据只允许存入指定私有 mydiary"}
         return info.optString("default_branch").also{require(it.isNotBlank()){"mydiary 没有默认分支"}}
     }
+    // The active public source repo never stores the private queue.
+    fun activeDocument(repo:String,authenticated:Boolean,readInfo:(String)->JSONObject,
+        readFile:(String,String,String)->RequirementDocument):RequirementDocument?{
+        if(!repo.equals(ACTIVE_REPO,true))return null
+        require(authenticated){"请配置可读取私有 mydiary 的 PAT"}
+        val branch=privateDiaryBranch(readInfo(DIARY_REPO))
+        val moved=readFile(DIARY_REPO,DIARY_PATH,branch)
+        require(moved.sha.isNotBlank()){"中央反馈文件缺少版本"}
+        document(moved.text)
+        return moved.copy(branch="main",diaryBranch=branch)
+    }
     val empty get()=JSONObject().put("schema_version",1).put("items",JSONArray()).toString(2)+"\n"
     fun document(text:String):JSONObject=JSONObject(text).also{root->
         require(root.getInt("schema_version")==1){"反馈文件版本不支持"}

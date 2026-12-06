@@ -6,6 +6,22 @@ class SyncHttpError(val status:Int, val detail:String, val retryAfter:String?, v
     SyncDiagnostic.message(status,detail,retryAfter,limited,requestId)
 )
 object SyncDiagnostic {
+    fun boardRefreshMessage(error:Throwable):String{
+        val reason=when(error){
+            is com.z2846852.mykit.GitHubClient.HttpError -> when(error.status){
+                401 -> "HTTP 401：PAT 无效或过期"
+                403 -> "HTTP 403：检查私有 My Diary 读取权限或 GitHub 限流"
+                404 -> "HTTP 404：检查 My Diary 私有仓库授权、分支及需求文件"
+                429 -> "HTTP 429：GitHub 限流"
+                else -> "HTTP "+error.status
+            }
+            is java.io.IOException -> "网络连接或读取失败"
+            is org.json.JSONException, is IllegalArgumentException -> "中央看板数据或配置校验失败"
+            else -> "读取异常："+error.javaClass.simpleName
+        }
+        // Never surface raw exception bodies: they may contain private requirement data.
+        return "刷新失败："+reason+"；保留旧缓存"
+    }
     fun shouldStop(status:Int,limited:Boolean=false)=limited||status in setOf(401,403,404,429)
     fun message(status:Int,detail:String="",retryAfter:String?=null,limited:Boolean=false,requestId:String?=null):String {
         val advice=when {
