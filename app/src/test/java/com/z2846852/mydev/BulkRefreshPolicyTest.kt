@@ -11,7 +11,7 @@ class BulkRefreshPolicyTest {
         assertEquals(listOf(think),BulkRefreshPolicy.visible(listOf(soul,think,"z2846852/old"),hidden))
         assertEquals(think,BulkRefreshPolicy.currentProject("Z2846852/MySoul"))
         assertEquals("someone/mysoul",BulkRefreshPolicy.currentProject("someone/mysoul"))
-        assertEquals(setOf(soul,think),BulkRefreshPolicy.migrationExclusions("z2846852",setOf(think),false))
+        assertEquals(setOf(soul,think,BulkRefreshPolicy.LEGACY_DEV),BulkRefreshPolicy.migrationExclusions("z2846852",setOf(think),false))
     }
 
     @Test fun exclusionsPreserveOrderAndKeepNewReposByDefault(){
@@ -36,5 +36,13 @@ class BulkRefreshPolicyTest {
     @Test fun preferencesAreOwnerScoped(){
         assertEquals(BulkRefreshPolicy.preferenceKey("Owner"),BulkRefreshPolicy.preferenceKey("owner"))
         assertNotEquals(BulkRefreshPolicy.preferenceKey("one"),BulkRefreshPolicy.preferenceKey("two"))
+    }
+
+    @Test fun retiredDevAndSoulNeverAppearInActiveRoster(){
+        val old=BulkRefreshPolicy.LEGACY_DEV
+        val plan=BulkRefreshPolicy.ACTIVE_PLAN
+        assertEquals(plan,BulkRefreshPolicy.currentProject(old))
+        assertEquals(listOf(plan),BulkRefreshPolicy.visible(listOf(old,plan,BulkRefreshPolicy.LEGACY_SOUL),emptySet()))
+        assertEquals(listOf(plan),BulkRefreshPolicy.choices(listOf(old,plan),setOf(old)))
     }
 }
