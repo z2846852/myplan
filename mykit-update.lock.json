@@ -1,8 +1,8 @@
 {
   "source": "z2846852/mykit",
-  "commit": "396c335067ec9bd7e2b6eaba4f0709cefa82d649",
+  "commit": "9f25f73c64e8b863545ea0410df5e12e75c9fd0c",
   "sourcePath": "mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt",
   "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt",
   "mode": "exact",
-  "sha": "52264d4f282fcd8caeab67ee8d8f66d3d1daa98e"
+  "sha": "961fe677abf69138d21a45ec05cf5e0366d66587"
 }

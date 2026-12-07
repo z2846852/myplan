@@ -16,8 +16,8 @@ class GitHubClient(context: Context, repository: String) {
         require(repository.split('/').none { it == "." || it == ".." })
     }
     val repositoryUrl = "https://api.github.com/repos/"+repository
-    class HttpError(val status: Int, val retryAfter: String?) :
-        IOException("GitHub HTTP "+status+when(status){401->"：PAT 无效";403->"：权限不足或限流";404->"：资源不存在或未授权";429->"：请求限流";else->""}+(retryAfter?.let { "; Retry-After="+it } ?: ""))
+    class HttpError(val status: Int, val retryAfter: String?, val rateRemaining:String?=null, val rateReset:String?=null) :
+        IOException("GitHub HTTP "+status+when(status){401->"：PAT 无效";403->"：权限不足或限流";404->"：资源不存在或未授权";429->"：请求限流";else->""}+(retryAfter?.let { "; Retry-After="+it } ?: "")+(rateRemaining?.let{"; API 剩余="+it}?:"")+(rateReset?.let{"; 重置 Unix 时间="+it}?:""))
     fun open(address:String, token:String = "", binary:Boolean = false, from:Long = 0): HttpURLConnection {
         require(from >= 0)
         var url=URL(address)
@@ -50,8 +50,10 @@ class GitHubClient(context: Context, repository: String) {
                 require(!next.isNullOrBlank());url=URL(url,next);return@repeat
             }
             if(status!=200 && !(binary && from>0 && status==206)){
-                val retry=c.getHeaderField("Retry-After");c.disconnect()
-                throw HttpError(status,retry)
+                val retry=c.getHeaderField("Retry-After")
+                val remaining=c.getHeaderField("X-RateLimit-Remaining")
+                val reset=c.getHeaderField("X-RateLimit-Reset");c.disconnect()
+                throw HttpError(status,retry,remaining,reset)
             }
             return c
         }
