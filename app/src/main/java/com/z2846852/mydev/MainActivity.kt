@@ -108,6 +108,10 @@ class MainActivity:Activity() {
         RepoWatch.ensureScheduled(this)
         openWatchFromIntent(intent)
     }
+    override fun onResume(){
+        super.onResume()
+        PlanUsage.observed(this,token)
+    }
     override fun onNewIntent(intent:android.content.Intent){
         super.onNewIntent(intent)
         setIntent(intent)
@@ -249,7 +253,7 @@ class MainActivity:Activity() {
             gravity=Gravity.CENTER_VERTICAL;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
         }
         header.addView(title,LinearLayout.LayoutParams(0,dp(48),1f))
-        if(n==1)header.addView(diaryTap("巡检","查看仓库巡检报告",13f){showWatch()},LinearLayout.LayoutParams(dp(49),dp(48)))
+        if(n==1)header.addView(diaryTap("巡检","查看仓库巡检报告",13f){PlanUsage.record(this,PlanUsage.Event.WATCH);showWatch()},LinearLayout.LayoutParams(dp(49),dp(48)))
         header.addView(diaryTap("设置","设置",13f){settings()},LinearLayout.LayoutParams(dp(48),dp(48)))
         header.addView(diaryTap("更新","检查并更新 My Plan",13f){updater.checkAndUpdate()},LinearLayout.LayoutParams(dp(48),dp(48)))
         boardUploadSlot=if(n==6)LinearLayout(this).apply{
@@ -267,7 +271,7 @@ class MainActivity:Activity() {
         val tabs=LinearLayout(this).apply{background=shape(colors.panel,12,colors.line)}
         listOf(1 to "仓库",8 to "Kit",6 to "需求").forEach{(target,name)->
             val activeTab=n==target||(n==7&&target==6)
-            val tab=diaryTap(name,name,14f,if(activeTab)colors.blue else colors.muted){if(screen!=target||dashboardChrome?.visibility==View.GONE){if(target==6&&screen!=6){boardLane=null;boardHistory=false};show(target)}}
+            val tab=diaryTap(name,name,14f,if(activeTab)colors.blue else colors.muted){if(screen!=target||dashboardChrome?.visibility==View.GONE){if(screen!=target){when(target){6->PlanUsage.record(this,PlanUsage.Event.BOARD);8->PlanUsage.record(this,PlanUsage.Event.KIT)}};if(target==6&&screen!=6){boardLane=null;boardHistory=false};show(target)}}
             tab.isSelected=activeTab
             if(activeTab)tab.background=shape(colors.selected,10)
             tabs.addView(tab,LinearLayout.LayoutParams(0,dp(48),1f))
@@ -945,7 +949,7 @@ class MainActivity:Activity() {
                 }
             }
         }
-        refresh.setOnClickListener{refreshBoard(false)}
+        refresh.setOnClickListener{PlanUsage.record(this,PlanUsage.Event.REFRESH_BOARD);refreshBoard(false)}
         boardRefreshObserver={message->if(g==generation&&!isDestroyed){if(message.isNotBlank())note=message;render()}}
         boardUploadObserver={if(g==generation&&!isDestroyed){uploadRunning=boardUploadGate.get();if(!uploadRunning)note="上传结束，详见日志";render()}}
         render()
@@ -1189,7 +1193,8 @@ class MainActivity:Activity() {
         val dialog=AlertDialog.Builder(this).setTitle("设置").setView(scroll)
             .setPositiveButton("保存",null).setNegativeButton("关闭",null).create()
         button(panel,"检查并更新"){dialog.dismiss();updater.menu()}
-        button(panel,"仓库巡检与通知"){dialog.dismiss();showWatch()}
+        button(panel,"仓库巡检与通知"){dialog.dismiss();PlanUsage.record(this,PlanUsage.Event.WATCH);showWatch()}
+        button(panel,"功能使用统计"){dialog.dismiss();PlanUsage.show(this,token)}
         val exclusionButton=button(panel,"隐藏仓库（${bulkExcluded(owner).size}）"){}
         exclusionButton.setOnClickListener{bulkExclusionSettings(owner){exclusionButton.text="隐藏仓库（${bulkExcluded(owner).size}）"}}
         button(panel,"导入 Soul 开发配置与草稿"){dialog.dismiss();importMigration()}
