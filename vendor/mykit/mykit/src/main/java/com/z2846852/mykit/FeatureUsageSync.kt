@@ -17,7 +17,8 @@ object FeatureUsageSync {
 
     enum class App(val key: String, val label: String) {
         PLAN("myplan", "My Plan"), THINK("mythink", "My Think"),
-        REPLAY("replay", "Replay"), WORK("mywork", "My Work");
+        REPLAY("replay", "Replay"), WORK("mywork", "My Work"),
+        BETTER_GAME("bettergame", "Better Game"), TABLE_GAME("tablegame", "Table Game");
         val path get() = "data/feature-usage/v1/$key.json"
     }
 

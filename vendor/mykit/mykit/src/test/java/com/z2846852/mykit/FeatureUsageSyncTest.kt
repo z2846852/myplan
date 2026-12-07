@@ -82,6 +82,17 @@ class FeatureUsageSyncTest {
         assertEquals(setOf(b, new), FeatureUsageSync.decode(app, d.file!!.content).keys)
     }
 
+    @Test fun gamePathsAndSchemasDoNotAliasOtherHosts() {
+        val better = FeatureUsageSync.App.BETTER_GAME
+        val table = FeatureUsageSync.App.TABLE_GAME
+        assertEquals("data/feature-usage/v1/bettergame.json", better.path)
+        assertEquals("data/feature-usage/v1/tablegame.json", table.path)
+        val data = mapOf(a to mapOf(yesterday to mapOf("open_virus" to 1)))
+        val file = FeatureUsageSync.encode(better, data)
+        assertEquals(data, FeatureUsageSync.decode(better, file))
+        assertThrows(IllegalArgumentException::class.java) { FeatureUsageSync.decode(table, file) }
+    }
+
     @Test fun malformedPayloadCannotBeSilentlyReplaced() {
         val d = Diary().apply { file = FeatureUsageSync.File("rev-0", """{"schema":2}""") }
         assertThrows(IllegalArgumentException::class.java) {

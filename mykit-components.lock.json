@@ -93,9 +93,9 @@
       "commit": "b671c10ed58e19a8768db297f2850c0f87af5459"
     },
     "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt": {
-      "sha": "9dc915496692e0bce38662410c898379f5bae0e1",
+      "sha": "c4d12db3555c86d394448b4715e0b03e2a9bac4c",
       "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt",
-      "commit": "b671c10ed58e19a8768db297f2850c0f87af5459"
+      "commit": "617abd3977c32cf2b77519540832f4cf0702afe5"
     },
     "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt": {
       "sha": "1233d3b1225862a4204fcab1a0f7ea88739e1f24",
