@@ -1253,6 +1253,7 @@ class MainActivity:Activity() {
                 }
                 if(token!=t||owner!=o){cancelAutoUpload();lastBoardAutoAttempt=null;dashboardCache.clear();kitCache.clear();boardCache.clear();boardFilter=null;kitEpoch++;kitLoading=false;kitInspection=null;kitInspectionDetails=false;kitSyncBusy=false;kitSyncMessage="";kitSyncLink=KitWorkflow.PAGE;kitObserver=null}
                 token=t;owner=o;vaultError=""
+                PlanUsage.observed(this, token)
                 prefs.edit().putString("owner",owner).putInt("download_threshold",limit)
                     .putInt("board_upload_quiet_minutes",BoardSyncTiming.uploadOptions[uploadTime.selectedItemPosition])
                     .putInt("board_refresh_age_minutes",BoardSyncTiming.refreshOptions[refreshTime.selectedItemPosition]).apply()

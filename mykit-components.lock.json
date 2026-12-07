@@ -88,9 +88,9 @@
       "commit": "b671c10ed58e19a8768db297f2850c0f87af5459"
     },
     "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt": {
-      "sha": "b4bb19ba876788b7bbfb5a122eb1984412bdae74",
+      "sha": "fd99441d55c7847493f95a40382f9305408c1063",
       "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt",
-      "commit": "b671c10ed58e19a8768db297f2850c0f87af5459"
+      "commit": "2fe6911b76c6f282a3f7711204e998f9f05bc418"
     },
     "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt": {
       "sha": "c4d12db3555c86d394448b4715e0b03e2a9bac4c",
@@ -98,9 +98,14 @@
       "commit": "617abd3977c32cf2b77519540832f4cf0702afe5"
     },
     "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt": {
-      "sha": "1233d3b1225862a4204fcab1a0f7ea88739e1f24",
+      "sha": "a6771bfd8e8ed284e2502ec907e8680c1549c199",
       "source": "mykit/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt",
-      "commit": "b671c10ed58e19a8768db297f2850c0f87af5459"
+      "commit": "2fe6911b76c6f282a3f7711204e998f9f05bc418"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt": {
+      "sha": "b8d16862f22a46fdb1763a4ed2172a042afeb70f",
+      "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
+      "commit": "2fe6911b76c6f282a3f7711204e998f9f05bc418"
     }
   }
 }

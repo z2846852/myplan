@@ -30,12 +30,11 @@ internal object PlanUsage {
     private val remoteReader = Executors.newSingleThreadExecutor()
     private var instance: FeatureUsageHost<Event>? = null
     private val events = Event.values()
-    private val appGroups = linkedMapOf(
-        "常用工具" to listOf(FeatureUsageSync.App.PLAN, FeatureUsageSync.App.THINK,
-            FeatureUsageSync.App.REPLAY, FeatureUsageSync.App.WORK),
-        "游戏" to listOf(FeatureUsageSync.App.BETTER_GAME, FeatureUsageSync.App.TABLE_GAME)
-    )
-    private val apps = appGroups.values.flatten()
+    // The shared calendar has four quadrants. If more hosts are registered, add a separate
+    // selector or more pages rather than relying on the enum count matching its quadrants.
+    private val displayedApps = listOf(FeatureUsageSync.App.PLAN, FeatureUsageSync.App.THINK,
+        FeatureUsageSync.App.REPLAY, FeatureUsageSync.App.WORK)
+    private val apps get() = displayedApps
     private val shades = arrayOf("#6DABF6", "#F9B872", "#A3DFAA", "#C9A5FA")
 
     @Synchronized private fun host(context: Context): FeatureUsageHost<Event> =
@@ -54,13 +53,7 @@ internal object PlanUsage {
             "open_video_learning" to "视频学习入口", "open_translation" to "中英互译"),
         FeatureUsageSync.App.WORK to mapOf("training_save" to "保存训练", "training_trends" to "训练趋势",
             "sleep_recording" to "开始睡眠录音", "sleep_trends" to "睡眠指标趋势",
-            "voice_open" to "打开声音实验室", "phone_report_open" to "打开手机用量日报"),
-        FeatureUsageSync.App.BETTER_GAME to mapOf("open_virus" to "病毒大作战", "open_offline_library" to "离线游戏库",
-            "open_parking" to "停车场挑战", "open_ants" to "蚂蚁搬家", "open_sokoban" to "推箱子挑战",
-            "open_1024" to "1024 合成球", "open_arcade" to "雷电弹幕", "open_maze" to "后室迷宫",
-            "open_orbit" to "无垠宇宙"),
-        FeatureUsageSync.App.TABLE_GAME to mapOf("create_room" to "创建房间", "join_room" to "加入房间",
-            "start_match" to "开始游戏", "resume_room" to "恢复房间")
+            "voice_open" to "打开声音实验室", "phone_report_open" to "打开手机用量日报")
     )
 
     private class Remote(
@@ -77,7 +70,6 @@ internal object PlanUsage {
             setPadding(dp(16), dp(8), dp(16), dp(12))
         }
         val mode = Button(activity).apply { text = "查看本机统计" }
-        val group = Button(activity).apply { text = "常用工具 · 切换到游戏" }
         val status = TextView(activity).apply { text = "读取私有 My Diary…" }
         val details = TextView(activity).apply { textSize = 15f; setPadding(0, dp(8), 0, dp(8)) }
         val toggle = Button(activity).apply { isEnabled = false }
@@ -86,7 +78,7 @@ internal object PlanUsage {
         val erase = Button(activity).apply { text = "清除本机统计"; isEnabled = false }
         val chart = FourQuadrantCalendar(activity)
         val scroll = ScrollView(activity).apply { addView(panel) }
-        listOf(mode, group, status).forEach { panel.addView(it) }
+        listOf(mode, status).forEach { panel.addView(it) }
         panel.addView(chart, LinearLayout.LayoutParams(-1, dp(225)))
         listOf(details, toggle, cloud, sync, erase).forEach { panel.addView(it) }
         val dialog = AlertDialog.Builder(activity).setTitle("功能使用统计")
@@ -94,8 +86,6 @@ internal object PlanUsage {
 
         var selected = LocalDate.now()
         var localMode = false
-        var groupName = "常用工具"
-        fun selectedApps() = appGroups.getValue(groupName)
         var generation = 0
         var current: FeatureUsageHost.State? = null
         var remote: Remote? = null
@@ -110,7 +100,7 @@ internal object PlanUsage {
                 return
             }
             val data = remote
-            details.text = if (data == null) "$selected · 尚未读取" else selectedApps().joinToString("\n\n", prefix = "$selected\n") { target ->
+            details.text = if (data == null) "$selected · 尚未读取" else apps.joinToString("\n\n", prefix = "$selected\n") { target ->
                 val values = data.days[target]?.get(selected)
                 when {
                     target in data.failures -> "${target.label} · 读取失败"
@@ -132,12 +122,11 @@ internal object PlanUsage {
         fun renderCalendar(data: Map<LocalDate, List<Int>>, names: List<Pair<String, String>>) {
             val categories = JSONArray()
             names.forEach { (name, color) -> categories.put(JSONObject().put("label", name).put("color", color)) }
-            repeat(4 - names.size) { categories.put(JSONObject().put("reserved", true)) }
             val days = JSONArray()
             val today = LocalDate.now()
             val start = today.minusDays(365)
             data.forEach { (date, counts) ->
-                if (date in start..today) days.put(JSONObject().put("day", date.toString()).put("counts", JSONArray(counts + List(4 - counts.size) { 0 })))
+                if (date in start..today) days.put(JSONObject().put("day", date.toString()).put("counts", JSONArray(counts)))
             }
             val help = "点日期看各项次数。无记录可能是未开启、未同步或没有打开 App，不代表没用。"
             val options = JSONObject().put("start", start.toString()).put("end", today.toString())
@@ -167,22 +156,20 @@ internal object PlanUsage {
                 events.map { it.label to it.color })
         }
 
-        fun renderRemote(data: Remote, focusLatest: Boolean = false) {
+        fun renderRemote(data: Remote) {
             remote = data
-            val visible = selectedApps()
-            val failed = visible.filter { it in data.failures }
             status.text = when {
-                failed.isNotEmpty() -> "部分应用读取失败：${failed.joinToString("、") { it.label }}"
-                visible.all { data.days[it].isNullOrEmpty() } -> "暂无上传的日报。各 App 开启私有同步后，才会在这里出现。"
+                data.failures.isNotEmpty() -> "部分应用读取失败：${data.failures.joinToString("、") { it.label }}"
+                data.days.values.all { it.isEmpty() } -> "暂无上传的日报。各 App 开启私有同步后，才会在这里出现。"
                 else -> "各 App 已上传的日报 · 不含今天尚未结束的统计日"
             }
-            val allDates = visible.flatMap { data.days[it]?.keys.orEmpty() }.toSet()
-            val values = allDates.associateWith { day -> visible.map { target -> data.days[target]?.get(day)?.values?.sum() ?: 0 } }
-            if (focusLatest && selected !in allDates) {
+            val allDates = data.days.values.flatMap { it.keys }.toSet()
+            val values = allDates.associateWith { day -> apps.map { target -> data.days[target]?.get(day)?.values?.sum() ?: 0 } }
+            if (selected !in allDates) {
                 val latest = allDates.filterNot { it.isAfter(LocalDate.now()) }.maxOrNull()
                 if (latest != null) selected = latest
             }
-            renderCalendar(values, visible.mapIndexed { i, target -> target.label to shades[i] })
+            renderCalendar(values, apps.mapIndexed { i, target -> target.label to shades[i] })
         }
 
         fun alive(serial: Int) = !activity.isDestroyed && dialog.isShowing && generation == serial
@@ -220,7 +207,7 @@ internal object PlanUsage {
                 activity.runOnUiThread {
                     if (alive(serial)) {
                         sync.isEnabled = true
-                        result.fold({ renderRemote(it, true) }) { status.text = it.message ?: "未能读取私有 My Diary" }
+                        result.fold(::renderRemote) { status.text = it.message ?: "未能读取私有 My Diary" }
                     }
                 }
             }
@@ -230,7 +217,6 @@ internal object PlanUsage {
             localMode = local
             selected = if (local) LocalDate.now() else LocalDate.now().minusDays(1)
             mode.text = if (local) "查看各 App 已同步统计" else "查看本机统计"
-            group.visibility = if (local) android.view.View.GONE else android.view.View.VISIBLE
             listOf(toggle, cloud, erase).forEach { it.visibility = if (local) android.view.View.VISIBLE else android.view.View.GONE }
             sync.text = if (local) "立即同步已结束的日期" else "刷新私有统计"
             sync.isEnabled = if (local) current?.syncEnabled == true else token.isNotBlank()
@@ -238,11 +224,6 @@ internal object PlanUsage {
         }
 
         mode.setOnClickListener { switchMode(!localMode) }
-        group.setOnClickListener {
-            groupName = if (groupName == "常用工具") "游戏" else "常用工具"
-            group.text = if (groupName == "常用工具") "常用工具 · 切换到游戏" else "游戏 · 切换到常用工具"
-            remote?.let { renderRemote(it) }
-        }
         chart.onDaySelected = { day ->
             runCatching { LocalDate.parse(day) }.getOrNull()?.let {
                 selected = it

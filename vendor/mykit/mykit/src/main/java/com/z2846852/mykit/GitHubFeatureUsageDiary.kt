@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import org.json.JSONObject
 import java.io.IOException
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -14,12 +15,65 @@ class GitHubFeatureUsageDiary(
 ) : FeatureUsageSync.PrivateDiary {
     private val appContext = context.applicationContext
     private val client = GitHubClient(appContext, FeatureUsageSync.REPO)
+    private val repository: JSONObject
     private val branch: String
     private var contentsAuthorized = false
 
     init {
         require(token.isNotBlank()) { "请先配置可访问私有 My Diary 的 PAT" }
-        branch = FeatureUsageSync.checkedBranch(client.repositoryInfo(token))
+        repository = client.repositoryInfo(token)
+        branch = FeatureUsageSync.checkedBranch(repository)
+    }
+
+    /** Owner defaults need owner identity, repository privacy and a matching private marker. */
+    internal fun authorizesDefaults(app: FeatureUsageSync.App): Boolean {
+        if (!FeatureUsageOwnerDefaults.supports(app)) return false
+        if (!FeatureUsageOwnerDefaults.sameAuthenticatedOwner(repository, authenticatedUser())) return false
+        val ref = URLEncoder.encode(branch, "UTF-8")
+        val path = FeatureUsageOwnerDefaults.PATH
+        val cap = FeatureUsageOwnerDefaults.MAX_BYTES
+        val marker = try {
+            client.getJson("/contents/$path?ref=$ref", token, cap * 4)
+        } catch (e: GitHubClient.HttpError) {
+            if (e.status == 404) return false
+            throw e
+        }
+        if (marker.optString("type") != "file" || marker.optString("encoding") != "base64" ||
+            marker.optString("path") != path || marker.optInt("size", -1) !in 1..cap) return false
+        val bytes = Base64.decode(marker.getString("content"), Base64.DEFAULT)
+        if (bytes.size != marker.getInt("size")) return false
+        return FeatureUsageOwnerDefaults.markerAllows(JSONObject(String(bytes, Charsets.UTF_8)), app)
+    }
+
+    // The repository-scoped client intentionally rejects non-repository paths; this one
+    // additional read can only hit the fixed GitHub API identity endpoint, without redirects.
+    private fun authenticatedUser(): JSONObject {
+        val connection = (URL("https://api.github.com/user").openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 10000
+            readTimeout = 10000
+            setRequestProperty("User-Agent", "MyKit/0.1.0")
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("Authorization", "Bearer $token")
+        }
+        try {
+            val status = connection.responseCode
+            GitHubRequestStats.record(appContext, "api", status)
+            if (status != 200) throw GitHubClient.HttpError(status, connection.getHeaderField("Retry-After"))
+            val output = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    require(output.size() + n <= 32_768) { "账号校验响应过大" }
+                    output.write(buffer, 0, n)
+                }
+            }
+            return JSONObject(output.toString("UTF-8"))
+        } finally { connection.disconnect() }
     }
 
     override fun read(app: FeatureUsageSync.App): FeatureUsageSync.File? {
