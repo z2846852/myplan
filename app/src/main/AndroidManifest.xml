@@ -3,8 +3,14 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <queries>
+        <package android:name="com.z2846852.mysoul"/>
+        <package android:name="com.z2846852.bodytrace"/>
+        <package android:name="com.gamenest.app"/>
+    </queries>
     <application android:icon="@drawable/mykit_launcher" android:roundIcon="@drawable/mykit_launcher" android:label="myplan" android:allowBackup="false" android:theme="@style/DevTheme" android:usesCleartextTraffic="false">
         <service android:name=".RepoWatchJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+        <service android:name=".KitAutoJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>

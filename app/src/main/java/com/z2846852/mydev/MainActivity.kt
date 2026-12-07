@@ -108,9 +108,20 @@ class MainActivity:Activity() {
         RepoWatch.ensureScheduled(this)
         openWatchFromIntent(intent)
     }
+    private val kitReceiptObserver=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
+        if(key=="receipts"||key=="summary"||key=="enabled")runOnUiThread{
+            if(!isDestroyed)kitObserver?.invoke(kitCache.get(owner),null)
+        }
+    }
     override fun onResume(){
         super.onResume()
         PlanUsage.observed(this,token)
+        KitAuto.prefs(this).registerOnSharedPreferenceChangeListener(kitReceiptObserver)
+        KitAuto.ensure(this)
+    }
+    override fun onPause(){
+        KitAuto.prefs(this).unregisterOnSharedPreferenceChangeListener(kitReceiptObserver)
+        super.onPause()
     }
     override fun onNewIntent(intent:android.content.Intent){
         super.onNewIntent(intent)
@@ -1032,7 +1043,17 @@ class MainActivity:Activity() {
         }
         top.addView(sync,LinearLayout.LayoutParams(0,dp(48),1f))
         body.addView(top)
-        label(body,"「刷新依赖」只读；默认随下次需求按需更新，也可选择仓库立即分发。",12f)
+        label(body,"源码状态只代表仓库文件；APK 发布和这部手机的安装版本单独显示。",12f)
+        val autoPanel=diaryTap("自动分发","设置基础组件自动分发",13f){
+            val text=KitAuto.summary(this)+"\n\nMyKit 只存源码。My Plan 用本机 PAT 分发有变化、已登记且无冲突的基础组件；宿主现有工作流负责出包。Android 后台约每 30 分钟核对，不保证准点。"
+            val b=AlertDialog.Builder(this).setTitle("My Plan 自动分发").setMessage(text)
+                .setPositiveButton(if(KitAuto.enabled(this))"关闭自动分发" else "开启自动分发"){_,_->
+                    KitAuto.setEnabled(this,!KitAuto.enabled(this))
+                }.setNegativeButton("关闭",null)
+            if(KitAuto.enabled(this))b.setNeutralButton("现在核对"){_,_->KitAuto.requestNow(this);toast("已安排后台核对")}
+            b.show()
+        }
+        body.addView(autoPanel,LinearLayout.LayoutParams(-1,-2))
         val syncStatus=diaryTap("","查看目标仓库构建",12f){link(kitSyncLink)}
         body.addView(syncStatus,LinearLayout.LayoutParams(-1,-2))
         val progressCard=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(2),dp(8),dp(4))}
@@ -1066,6 +1087,7 @@ class MainActivity:Activity() {
         fun render(cached:CachedKit?,error:String?){
                     if(g!=generation||isDestroyed)return
                     renderProgress()
+                    autoPanel.text=KitAuto.summary(this)
                     panel.removeAllViews()
                     refresh.isEnabled=!kitLoading&&!kitSyncBusy
                     refresh.text=if(kitLoading)"检查中…" else "刷新依赖"
@@ -1082,7 +1104,7 @@ class MainActivity:Activity() {
                     val checked=java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(cached.checkedAt))
                     info.text="MyKit "+snapshot.sha.take(8)+" · "+groups.count{it.state==KitState.OUTDATED}+" 项可更新 · "+groups.count{it.state==KitState.CONFLICT}+" 项冲突\n"+
                         "缓存 "+checked+(if(kitLoading)" · 正在刷新" else "")+(error?.let{" · 刷新失败："+it}?:"")
-                    val legend=label(panel,"✓ 最新   ↑ 可更新   ! 冲突   ◇ 人工审核   ? 未知   — 未登记",11f)
+                    val legend=label(panel,"源码：✓ 一致   ↑ 可更新   ! 冲突   ◇ 人工审核   ? 未知   — 未登记",11f)
                     legend.setTextColor(colors.muted)
                     val titles=linkedMapOf("updater" to "更新","calendar" to "日历","requirements" to "需求",
                         "storage" to "存储","upload" to "上传")
@@ -1110,6 +1132,8 @@ class MainActivity:Activity() {
                         }
                         if(repo!=null)nameView.setOnClickListener{link("https://github.com/"+repo)}
                         panel.addView(row)
+                        if(repo!=null&&KitDistributionPolicy.eligible(repo.substringAfter('/')))
+                            label(panel,KitAuto.status(this,repo),11f).apply{setTextColor(colors.muted);setPadding(0,0,0,dp(5))}
                         panel.addView(View(this).apply{setBackgroundColor(colors.line)},LinearLayout.LayoutParams(-1,dp(1)))
                     }
                     addRow("仓库",emptyList(),null)
@@ -1118,7 +1142,7 @@ class MainActivity:Activity() {
                         .filter{it.lowercase(java.util.Locale.ROOT) !in registered&&it.lowercase(java.util.Locale.ROOT) !in bulkExcluded(account)}
                     snapshot.rows.forEach{r->addRow(r.repo.substringAfter('/'),keys.map{k->r.groups.firstOrNull{it.name==k}},r.repo)}
                     others.distinct().sorted().forEach{r->addRow(r.substringAfter('/'),keys.map{null},r)}
-                    label(panel,"按真实文件比较。未选仓库不更新；源码同步、构建和发布分别核对。冲突与人工审核项不会被覆盖。",12f)
+                    label(panel,"自动分发仅覆盖已登记的基础组件；冲突、专用实现和隐藏仓库不会被覆盖。",12f)
         }
         kitObserver=::render
         val cached=kitCache.get(account)
@@ -1162,13 +1186,18 @@ class MainActivity:Activity() {
         kitSyncExecutor.execute{
             val workflow=KitWorkflow(applicationContext,credential)
             val result=runCatching{
-                workflow.sync(targets,expectedSha) { message,url ->
+                synchronized(KitAuto.writeLock) {
+                workflow.syncOwners(targets,expectedSha,null,
+                    receipt={repo,result->result.getOrNull()?.let{KitAuto.record(applicationContext,repo,it,expectedSha)}},
+                    mayPublish={!isDestroyed&&epoch==kitEpoch&&owner==account},
+                    progress={message,url ->
                     runOnUiThread{
                         if(!isDestroyed&&epoch==kitEpoch&&owner==account){
                             kitSyncMessage=message;kitSyncLink=url
                             kitObserver?.invoke(kitCache.get(account),null)
                         }
                     }
+                })
                 }
             }
             // A failed request can still have published an earlier selected host; always recheck.
@@ -1257,6 +1286,7 @@ class MainActivity:Activity() {
                 prefs.edit().putString("owner",owner).putInt("download_threshold",limit)
                     .putInt("board_upload_quiet_minutes",BoardSyncTiming.uploadOptions[uploadTime.selectedItemPosition])
                     .putInt("board_refresh_age_minutes",BoardSyncTiming.refreshOptions[refreshTime.selectedItemPosition]).apply()
+                KitAuto.ensure(this)
                 rearmAutoUpload()
                 dialog.dismiss();show(screen)
             }catch(e:Exception){toast("无法保存凭据")}

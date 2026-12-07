@@ -91,7 +91,8 @@ internal class KitWorkflow(private val context:Context,private val token:String)
         require(meta.getString("full_name").equals(KIT,true)&&meta.optBoolean("private")&&meta.getString("default_branch")=="main"){"My Kit 身份或可见性变化"}
         require(head(KIT)==rev){"My Kit 已变化，请先刷新依赖"}
     }
-    private fun syncHost(name:String,host:JSONObject,allowed:JSONObject,rev:String,sourceTree:Map<String,JSONObject>):String{
+    private fun syncHost(name:String,host:JSONObject,allowed:JSONObject,rev:String,sourceTree:Map<String,JSONObject>,
+                         groupsToSync:Set<String>?,mayPublish:()->Boolean):String?{
         val repo="z2846852/"+name
         val meta=api(repo,"")
         require(meta.getString("full_name").equals(repo,true)&&!meta.optBoolean("archived")&&meta.getString("default_branch")=="main"&&host.getString("branch")=="main"){"目标仓库已归档或身份/分支变化"}
@@ -121,8 +122,8 @@ internal class KitWorkflow(private val context:Context,private val token:String)
         }
         for(group in groups.keys().asSequence().sorted()){
             val spec=groups.getJSONObject(group)
-            if(spec.has("manual"))continue
-            val rule=permitted.optJSONObject(group)?:error("组件 "+group+" 未经分发审核")
+            if(spec.has("manual")||(groupsToSync!=null&&group !in groupsToSync))continue
+            val rule=permitted.optJSONObject(group)?:continue
             KitDistributionPolicy.approveGroup(spec,rule)
             val targets=linkedMapOf<String,String>()
             var changed=false
@@ -159,7 +160,7 @@ internal class KitWorkflow(private val context:Context,private val token:String)
                 pending[legacyPath]=mode(legacyPath) to bytes(legacy)
             }
         }
-        if(pending.isEmpty())return "无需更新"
+        if(pending.isEmpty())return null
         pending[LOCK]=(files[LOCK]?.getString("mode")?:"100644") to bytes(lock)
         // Revalidate both refs before constructing the commit, and again before publishing it.
         require(head(KIT)==rev&&head(repo)==parent){"源或宿主已更新，请刷新"}
@@ -168,11 +169,16 @@ internal class KitWorkflow(private val context:Context,private val token:String)
         val t=sha(write(repo,"/git/trees","POST",JSONObject().put("base_tree",baseTree).put("tree",entries)).getString("sha"))
         val c=sha(write(repo,"/git/commits","POST",JSONObject().put("message","chore(mykit): sync reviewed snapshots "+rev.take(12)).put("tree",t).put("parents",JSONArray().put(parent))).getString("sha"))
         require(head(KIT)==rev&&head(repo)==parent){"源或宿主已更新；未更新分支"}
+        require(mayPublish()){"本次自动分发已停止"}
         val result=write(repo,"/git/refs/heads/main","PATCH",JSONObject().put("sha",c).put("force",false))
         require(result.getJSONObject("object").getString("sha")==c){"分支更新结果未知，请刷新核对"}
-        return "源码已同步 "+c.take(8)+"；构建/发布待查"
+        return c
     }
-    fun sync(repos:List<String>,expectedSha:String,progress:(String,String)->Unit):String{
+    fun sync(repos:List<String>,expectedSha:String,progress:(String,String)->Unit):String =
+        syncOwners(repos,expectedSha,null,{_,_->}, {true},progress)
+
+    fun syncOwners(repos:List<String>,expectedSha:String,groupsToSync:Map<String,Set<String>>?,
+                   receipt:(String,Result<String?>)->Unit,mayPublish:()->Boolean,progress:(String,String)->Unit):String{
         require(token.isNotBlank()){"请配置设备 PAT：My Kit Contents 读、目标 Contents 写"}
         require(repos.isNotEmpty()&&repos.distinct().size==repos.size&&repos.all{it.startsWith("z2846852/")&&KitDistributionPolicy.eligible(it.substringAfter('/'))}){"未登记或非法目标"}
         val rev=sha(expectedSha)
@@ -189,8 +195,15 @@ internal class KitWorkflow(private val context:Context,private val token:String)
             val name=repo.substringAfter('/')
             val url="https://github.com/"+repo+"/actions"
             progress("正在核对/分发 "+name,url)
-            val result=runCatching{syncHost(name,hosts.getJSONObject(name),allow.getJSONObject(name),rev,sourceTree)}
-            notes.add(name+"： "+result.getOrElse{"未确认同步 · "+(it.message?: "未知错误")})
+            val result=runCatching{
+                val groupScope=groupsToSync?.get(repo)
+                if(groupsToSync!=null&&groupScope.isNullOrEmpty())null
+                else syncHost(name,hosts.getJSONObject(name),allow.getJSONObject(name),rev,sourceTree,groupScope,mayPublish)
+            }
+            receipt(repo,result)
+            notes.add(name+"： "+result.fold(
+                {commit->if(commit==null)"无需更新" else "源码已同步 "+commit.take(8)+"；构建/发布待查"},
+                {"未确认同步 · "+(it.message?: "未知错误")}))
             progress(notes.joinToString("\n"),url)
         }
         return notes.joinToString("\n")
