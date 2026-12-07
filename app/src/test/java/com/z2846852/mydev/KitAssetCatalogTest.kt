@@ -33,6 +33,14 @@ class KitAssetCatalogTest {
         assertEquals(listOf(game,font),data.filter("",null,true,setOf(font,game),true).map{it.path})
         assertTrue(data.filter("ship",KitAssetKind.ICON,false,emptySet(),false).isEmpty())
     }
+    @Test fun svgPreviewRejectsEntitiesAndOversizeDocuments(){
+        val svg="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M1 1L23 23\"/></svg>"
+        assertEquals(svg,SvgAssetPreview.checkedText(("\uFEFF"+svg).toByteArray(Charsets.UTF_8)))
+        assertThrows(IllegalArgumentException::class.java){
+            SvgAssetPreview.checkedText(("<!DOCTYPE svg [<!ENTITY x SYSTEM 'file:///private'>]>"+svg).toByteArray())
+        }
+        assertThrows(IllegalArgumentException::class.java){SvgAssetPreview.checkedText(ByteArray(75001))}
+    }
     @Test fun previewBoundAndTruncatedTrees(){
         assertTrue(sample().assets.first{it.path==game}.supportsPreview)
         assertFalse(sample().assets.first{it.path==font}.supportsPreview)

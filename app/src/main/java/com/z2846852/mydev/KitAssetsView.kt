@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -14,9 +15,7 @@ import android.text.TextWatcher
 import android.util.LruCache
 import android.view.Gravity
 import android.view.View
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.text.TextUtils
 import android.widget.*
 import java.util.concurrent.Executor
 
@@ -41,11 +40,12 @@ internal class KitAssetsView(
     private var index=0
     private var rendered:List<KitAsset> = emptyList()
     private var batchBusy=false
-    private val cached=object:LruCache<String,String>(6_000_000){
-        override fun sizeOf(key:String,value:String)=value.length
+    private val cached=object:LruCache<String,Bitmap>(12*1024*1024){
+        override fun sizeOf(key:String,value:Bitmap)=value.byteCount
     }
+    private val failures=mutableSetOf<String>()
     private val picks=prefs.getStringSet(selectionKey,emptySet()).orEmpty().toMutableSet()
-    private val grid=browser{slot->rendered.getOrNull(slot)?.let(::detail)}
+    private val grid=LinearLayout(activity).apply{orientation=VERTICAL}
     private val refresh=button("刷新清单"){load(true)}
     private val pickFilter=button("选用清单"){selectedOnly=!selectedOnly;index=0;render()}
     private val thumbAction=button("加载本页缩略图"){loadPage()}
@@ -94,14 +94,14 @@ internal class KitAssetsView(
             })
         }
         addView(resultStatus)
-        addView(grid,LayoutParams(-1,dp(364)))
+        addView(grid,LayoutParams(-1,-2))
         line().apply{
             addView(prev);addView(pager,LayoutParams(0,dp(42),1f));pager.gravity=Gravity.CENTER
             addView(next)
         }
         addView(label("可预览图标、插画和游戏素材；字体、设计规范可打开源文件。选用清单只保存在这台设备，不会改动 MyKit 或其他应用。",11f))
         initialized=true
-        load(false)
+        post{load(false)}
     }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float)=TextView(activity).apply{
@@ -119,41 +119,24 @@ internal class KitAssetsView(
         text=s;textSize=13f;setTextColor(c.blue);gravity=Gravity.CENTER
         minHeight=dp(48);setPadding(dp(8),dp(4),dp(8),dp(4));setOnClickListener{tap(this)}
     }
-    private fun browser(select:((Int)->Unit)?=null)=WebView(activity).apply {
-        setBackgroundColor(Color.TRANSPARENT)
-        settings.javaScriptEnabled=false;settings.blockNetworkLoads=true
-        settings.allowFileAccess=false;settings.allowContentAccess=false
-        isVerticalScrollBarEnabled=false
-        webViewClient=object:WebViewClient(){
-            private fun handle(uri:Uri) {
-                if(uri.scheme=="mydev-asset"&&uri.host=="pick"&&uri.pathSegments.size==1)
-                    uri.lastPathSegment?.toIntOrNull()?.let{select?.invoke(it)}
-            }
-            override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean{
-                if(request.isForMainFrame)handle(request.url)
-                return true
-            }
-            @Suppress("DEPRECATION")
-            override fun shouldOverrideUrlLoading(view:WebView,url:String):Boolean{handle(Uri.parse(url));return true}
+    private fun picture(height:Int):FrameLayout=FrameLayout(activity).apply{
+        background=GradientDrawable().apply{setColor(Color.rgb(220,230,245));cornerRadius=dp(5).toFloat()}
+        layoutParams=LayoutParams(-1,dp(height))
+    }
+    private fun showPicture(frame:FrameLayout,bitmap:Bitmap?,message:String){
+        frame.removeAllViews()
+        if(bitmap!=null){
+            frame.addView(ImageView(activity).apply{
+                scaleType=ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(5),dp(5),dp(5),dp(5))
+                setImageBitmap(bitmap)
+            },FrameLayout.LayoutParams(-1,-1))
+        }else{
+            frame.addView(TextView(activity).apply{
+                text=message;textSize=12f;gravity=Gravity.CENTER;setTextColor(Color.rgb(49,65,89))
+            },FrameLayout.LayoutParams(-1,-1))
         }
     }
-    private fun html(body:String)="""<!doctype html><html lang="zh-CN"><head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
-        <style>
-        *{box-sizing:border-box}body{margin:0;font:13px Roboto,sans-serif;color:#eff3fc}
-        .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-        a{display:flex;flex-direction:column;text-decoration:none;color:inherit;border:1px solid #384960;border-radius:10px;
-          overflow:hidden;min-width:0;background:#192336;padding:5px}
-        .pic{height:70px;background:#dce6f5;color:#314159;border-radius:5px;display:grid;place-items:center;overflow:hidden}
-        .pic img{width:100%;height:100%;max-height:70px;object-fit:contain;padding:5px}
-        .name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:5px}
-        .meta{font-size:10px;color:#aebcd1;margin-top:3px}
-        .full{height:215px;background:#dce6f5;border-radius:9px;display:grid;place-items:center;color:#314159}
-        .full img{width:100%;height:100%;max-height:215px;object-fit:contain;padding:10px}
-        </style></head><body>"""+body+"</body></html>"
-    private fun output(web:WebView,body:String)=web.loadDataWithBaseURL(null,html(body),"text/html","UTF-8",null)
-    private fun safe(s:String)=android.text.TextUtils.htmlEncode(s)
     private fun size(n:Long)=when{
         n<0->"大小未知";n<1024->"$n B";n<1024*1024->"%.1f KB".format(java.util.Locale.ROOT,n/1024.0)
         else->"%.1f MB".format(java.util.Locale.ROOT,n/1048576.0)
@@ -197,15 +180,38 @@ internal class KitAssetsView(
         thumbAction.alpha=if(thumbAction.isEnabled)1f else .5f
         grid.visibility=if(rendered.isEmpty())GONE else VISIBLE
         if(rendered.isEmpty())return
-        grid.layoutParams=grid.layoutParams.apply{height=dp(((rendered.size+2)/3)*128)}
-        val tiles=rendered.mapIndexed{i,a->
-            val img=cached[a.blob]?.let{"<img alt=\"\" src=\""+it+"\">"}?:safe(a.kind.title)
-            val favorite=if(a.path in picks)"★ " else ""
-            "<a href=\"mydev-asset://pick/$i\" aria-label=\""+safe(favorite+a.name)+"\"><span class=\"pic\">"+img+
-                "</span><span class=\"name\">"+safe(favorite+a.name)+"</span><span class=\"meta\">"+
-                safe(a.kind.title+" · "+size(a.bytes))+"</span></a>"
+        grid.removeAllViews()
+        rendered.chunked(3).forEach{items->
+            val row=LinearLayout(activity).apply{orientation=HORIZONTAL}
+            items.forEach{a->
+                val tile=LinearLayout(activity).apply{
+                    orientation=VERTICAL;background=shape();setPadding(dp(5),dp(5),dp(5),dp(5))
+                    isClickable=true;isFocusable=true;contentDescription=a.name
+                    setOnClickListener{detail(a)}
+                }
+                val pic=picture(70)
+                val bitmap=cached[a.blob]
+                val placeholder=when{
+                    !a.supportsPreview->a.kind.title
+                    a.blob in failures->"预览失败 · 点击重试"
+                    else->"未加载"
+                }
+                showPicture(pic,bitmap,placeholder)
+                tile.addView(pic)
+                val favorite=if(a.path in picks)"★ " else ""
+                tile.addView(TextView(activity).apply{
+                    text=favorite+a.name;textSize=13f;setTextColor(c.text)
+                    maxLines=1;ellipsize=TextUtils.TruncateAt.END
+                },LayoutParams(-1,dp(22)))
+                tile.addView(TextView(activity).apply{
+                    text=a.kind.title+" · "+size(a.bytes);textSize=10f;setTextColor(c.muted)
+                    maxLines=1;ellipsize=TextUtils.TruncateAt.END
+                },LayoutParams(-1,dp(18)))
+                row.addView(tile,LayoutParams(0,dp(128),1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})
+            }
+            repeat(3-items.size){row.addView(Space(activity),LayoutParams(0,dp(128),1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})}
+            grid.addView(row,LayoutParams(-1,-2))
         }
-        output(grid,"<div class=\"grid\">"+tiles.joinToString("")+"</div>")
     }
     private fun loadPage(){
         if(batchBusy)return
@@ -216,7 +222,7 @@ internal class KitAssetsView(
             val pending=batch.map{a->a.blob to runCatching{repository.preview(a)}}
             activity.runOnUiThread{
                 if(activity.isDestroyed||!isAttachedToWindow)return@runOnUiThread
-                pending.forEach{(sha,res)->res.onSuccess{cached.put(sha,it)}}
+                pending.forEach{(sha,res)->res.onSuccess{cached.put(sha,it);failures.remove(sha)}.onFailure{failures.add(sha)}}
                 batchBusy=false;render()
                 val failed=pending.count{it.second.isFailure}
                 if(failed>0)Toast.makeText(activity,"$failed 张缩略图未能加载，点单个素材可重试",Toast.LENGTH_SHORT).show()
@@ -231,8 +237,8 @@ internal class KitAssetsView(
     private fun detail(item:KitAsset){
         val snap=catalog?:return
         val body=LinearLayout(activity).apply{orientation=VERTICAL;setPadding(dp(14),dp(4),dp(14),dp(4))}
-        val preview=browser()
-        if(item.supportsPreview)body.addView(preview,LayoutParams(-1,dp(215)))
+        val preview=picture(215)
+        if(item.supportsPreview)body.addView(preview)
         body.addView(label(item.kind.title+" · "+size(item.bytes)+"\n"+item.path,12f).apply{setTextIsSelectable(true)})
         val actions=LinearLayout(activity)
         actions.addView(button("复制路径"){copy(item.path,"已复制资产路径")},LayoutParams(0,dp(48),1f))
@@ -246,28 +252,24 @@ internal class KitAssetsView(
                 if(!picks.add(item.path))picks.remove(item.path)
                 prefs.edit().putStringSet(selectionKey,picks.toSet()).apply();render()
             }.setNegativeButton("关闭",null).create()
-        dialog.setOnDismissListener{if(preview.parent!=null)body.removeView(preview);preview.destroy()}
         dialog.show()
         if(!item.supportsPreview)return
-        fun image(data:String)=output(preview,"<div class=\"full\"><img alt=\"\" src=\""+data+"\"></div>")
         val hit=cached[item.blob]
-        if(hit!=null){image(hit);return}
-        output(preview,"<div class=\"full\">正在读取预览…</div>")
+        if(hit!=null){showPicture(preview,hit,"");return}
+        showPicture(preview,null,"正在读取预览…")
         executor.execute{
             val data=runCatching{repository.preview(item)}
             activity.runOnUiThread{
                 if(activity.isDestroyed||!dialog.isShowing)return@runOnUiThread
-                data.onSuccess{cached.put(item.blob,it);image(it)}.onFailure{
-                    output(preview,"<div class=\"full\">预览失败，可以打开源文件</div>")
+                data.onSuccess{
+                    cached.put(item.blob,it);failures.remove(item.blob)
+                    showPicture(preview,it,"");render()
+                }.onFailure{
+                    failures.add(item.blob)
+                    showPicture(preview,null,"预览失败："+(it.message?:"无法解码")+"；可打开源文件")
+                    render()
                 }
             }
-        }
-    }
-    override fun onDetachedFromWindow(){
-        super.onDetachedFromWindow()
-        // Each pane owns its WebView; old renders and pending requests are ignored after navigation.
-        android.os.Handler(activity.mainLooper).post{
-            if(!isAttachedToWindow){if(grid.parent==this)removeView(grid);grid.destroy()}
         }
     }
 }

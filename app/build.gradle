@@ -29,4 +29,4 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }
 }
-dependencies { implementation project(':mykit'); implementation 'io.github.java-diff-utils:java-diff-utils:4.12'; testImplementation 'junit:junit:4.13.2'; testImplementation 'org.json:json:20240303' }
+dependencies { implementation project(':mykit'); implementation 'com.caverock:androidsvg-aar:1.4'; implementation 'io.github.java-diff-utils:java-diff-utils:4.12'; testImplementation 'junit:junit:4.13.2'; testImplementation 'org.json:json:20240303' }

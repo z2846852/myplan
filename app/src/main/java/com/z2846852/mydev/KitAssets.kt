@@ -3,7 +3,8 @@ package com.z2846852.mydev
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import java.io.ByteArrayOutputStream
+import android.graphics.Canvas
+import com.caverock.androidsvg.SVG
 import android.util.AtomicFile
 import android.util.Base64
 import com.z2846852.mykit.GitHubClient
@@ -83,13 +84,13 @@ internal class KitAssetRepository(context:Context,private val account:String,pri
         }
         return catalog
     }
-    fun preview(item:KitAsset):String {
+    fun preview(item:KitAsset):Bitmap {
         require(item.supportsPreview){"此文件不支持内嵌预览"}
         val raw=client.getJson("/git/blobs/"+item.blob,token,2_200_000)
         require(raw.optString("encoding")=="base64"){"预览格式不支持"}
         val bytes=Base64.decode(raw.getString("content"),Base64.DEFAULT)
         require(bytes.size.toLong()==item.bytes&&KitCompare.blobSha(bytes)==item.blob){"预览文件校验失败"}
-        if(item.mime=="image/svg+xml")return "data:image/svg+xml;base64,"+Base64.encodeToString(bytes,Base64.NO_WRAP)
+        if(item.mime=="image/svg+xml")return SvgAssetPreview.render(bytes)
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
         BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
         val dimension=maxOf(bounds.outWidth,bounds.outHeight)
@@ -101,13 +102,38 @@ internal class KitAssetRepository(context:Context,private val account:String,pri
         val pixels=maxOf(bitmap.width,bitmap.height)
         val preview=if(pixels<=440)bitmap else Bitmap.createScaledBitmap(bitmap,
             (bitmap.width*440/pixels).coerceAtLeast(1),(bitmap.height*440/pixels).coerceAtLeast(1),true)
-        val encoded=try{
-            val out=ByteArrayOutputStream()
-            @Suppress("DEPRECATION")
-            require(preview.compress(Bitmap.CompressFormat.WEBP,76,out)){"无法生成缩略图"}
-            out.toByteArray()
-        }finally{if(preview!==bitmap)preview.recycle();bitmap.recycle()}
-        require(encoded.size<=75_000){"缩略图太大，请打开源文件"}
-        return "data:image/webp;base64,"+Base64.encodeToString(encoded,Base64.NO_WRAP)
+        if(preview!==bitmap)bitmap.recycle()
+        return preview
+    }
+}
+
+/** Native, bounded, local-only SVG preview. Original bytes remain unchanged. */
+internal object SvgAssetPreview {
+    fun checkedText(bytes:ByteArray):String {
+        require(bytes.size in 1..75_000){"SVG 文件大小不适合预览"}
+        val text=bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+        require(!Regex("<!\\s*(DOCTYPE|ENTITY)",RegexOption.IGNORE_CASE).containsMatchIn(text)){
+            "SVG 不允许包含外部实体或文档类型声明"
+        }
+        return text
+    }
+    fun render(bytes:ByteArray):Bitmap {
+        val svg=SVG.getFromString(checkedText(bytes))
+        if(svg.documentViewBox==null){
+            val w=svg.documentWidth
+            val h=svg.documentHeight
+            require(w.isFinite()&&h.isFinite()&&w>0f&&h>0f){"SVG 缺少有效尺寸"}
+            svg.setDocumentViewBox(0f,0f,w,h)
+        }
+        svg.setDocumentWidth(440f)
+        svg.setDocumentHeight(440f)
+        val bitmap=Bitmap.createBitmap(440,440,Bitmap.Config.ARGB_8888)
+        try{
+            svg.renderToCanvas(Canvas(bitmap))
+            return bitmap
+        }catch(e:Exception){
+            bitmap.recycle()
+            throw e
+        }
     }
 }
