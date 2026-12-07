@@ -34,7 +34,15 @@ internal object KitAutoPolicy {
         }
         return Targets(targets,blocked)
     }
-    fun containsChange(compareStatus:String)=compareStatus in setOf("ahead","identical")
+    fun compatibleDescendant(comparison:JSONObject,protectedPaths:Set<String>):Boolean{
+        if(comparison.optString("status")!="ahead")return false
+        val files=comparison.optJSONArray("files")?:return false
+        // GitHub caps Compare's file listing; incomplete evidence is never a green release.
+        if(files.length()>=300)return false
+        return KitDistributionPolicy.list(files).none{
+            it.optString("filename") in protectedPaths||it.optString("previous_filename") in protectedPaths
+        }
+    }
     fun stage(hasRun:Boolean,aw:String,conclusion:String):String=when{
         !hasRun->"未看到对应出包"
         aw!="completed"->"出包排队/进行中"
@@ -124,7 +132,13 @@ internal object KitAuto {
                     ref=get("/git/tags/"+ref.getString("sha")).getJSONObject("object")}
                 val built=ref.optString("sha")
                 if(ref.optString("type")=="commit"&&KitDistributionPolicy.validSha(built)){
-                    val covered=sha==built||KitAutoPolicy.containsChange(get("/compare/$sha...$built").optString("status"))
+                    val scope=c.assets.open("kit-distribution-allowlist.json").bufferedReader().use{JSONObject(it.readText())}
+                        .getJSONObject(repo.substringAfter('/')).getJSONObject("groups")
+                    val destinations=scope.keys().asSequence().flatMap{group->
+                        KitDistributionPolicy.list(scope.getJSONObject(group).getJSONArray("files"))
+                            .asSequence().map{it.getString("destination")}
+                    }.toSet()+setOf("mykit-components.lock.json","mykit-update.lock.json","mykit-calendar.lock.json","mykit.lock")
+                    val covered=sha==built||KitAutoPolicy.compatibleDescendant(get("/compare/$sha...$built"),destinations)
                     if(covered)return row.put("release",tag).put("stage","包已发布")
                 }
             }

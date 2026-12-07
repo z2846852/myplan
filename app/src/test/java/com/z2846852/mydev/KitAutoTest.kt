@@ -22,10 +22,12 @@ class KitAutoTest {
     }
 
     @Test fun onlyExactOrDescendantReleaseAndUnknownBuildIsNotPublished(){
-        assertTrue(KitAutoPolicy.containsChange("identical"))
-        assertTrue(KitAutoPolicy.containsChange("ahead"))
-        assertFalse(KitAutoPolicy.containsChange("behind"))
-        assertFalse(KitAutoPolicy.containsChange("diverged"))
+        val paths=setOf("vendor/UpdateManager.kt","mykit-components.lock.json")
+        assertTrue(KitAutoPolicy.compatibleDescendant(JSONObject("""{"status":"ahead","files":[{"filename":"README.md"}]}"""),paths))
+        assertFalse(KitAutoPolicy.compatibleDescendant(JSONObject("""{"status":"ahead","files":[{"filename":"vendor/UpdateManager.kt"}]}"""),paths))
+        assertFalse(KitAutoPolicy.compatibleDescendant(JSONObject("""{"status":"ahead","files":[{"filename":"new.kt","previous_filename":"vendor/UpdateManager.kt"}]}"""),paths))
+        assertFalse(KitAutoPolicy.compatibleDescendant(JSONObject("""{"status":"ahead"}"""),paths))
+        assertFalse(KitAutoPolicy.compatibleDescendant(JSONObject("""{"status":"behind","files":[]}"""),paths))
         assertEquals("未看到对应出包",KitAutoPolicy.stage(false,"",""))
         assertEquals("出包排队/进行中",KitAutoPolicy.stage(true,"in_progress",""))
         assertEquals("出包成功，待核验发布",KitAutoPolicy.stage(true,"completed","success"))
