@@ -2,6 +2,16 @@ package com.z2846852.mydev
 import org.junit.Test
 import org.junit.Assert.*
 class KitCompareTest {
+    @Test fun registeredOverlayStaysManualButUnregisteredChangesStillConflict(){
+        assertEquals(KitState.MANUAL,KitCompare.state("overlay","upstream","upstream","overlay"))
+        assertEquals(KitState.MANUAL,KitCompare.state("overlay","new-upstream","upstream","overlay"))
+        assertEquals(KitState.CONFLICT,KitCompare.state("modified-overlay","upstream","upstream","overlay"))
+        assertEquals(KitState.CONFLICT,KitCompare.state("overlay","upstream","upstream"))
+        assertEquals(KitState.CONFLICT,KitCompare.state(null,"upstream","upstream",null))
+        assertEquals(KitState.MANUAL,KitCompare.aggregate(listOf(KitState.MANUAL,KitState.OUTDATED)))
+        assertEquals(KitState.CONFLICT,KitCompare.aggregate(listOf(KitState.MANUAL,KitState.CONFLICT)))
+    }
+
     @Test fun progressUsesRegistryTotalsAndActualElapsedTime(){
         val row=KitInspectionProgress("mydev · 读取文件版本",3,8,listOf("a","b","c"),elapsedMs=2140)
         assertEquals("mydev · 读取文件版本 · 已处理 3/8，剩余 5 · 2秒",row.summary())

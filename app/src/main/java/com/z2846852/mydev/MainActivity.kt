@@ -1019,24 +1019,26 @@ class MainActivity:Activity() {
         top.addView(diaryText("仓库依赖",16f,colors.text,true),LinearLayout.LayoutParams(0,dp(48),1f))
         val refresh=diaryTap("刷新依赖","只读检查各仓库的 Kit 组件版本",13f){kitScreen(true)}
         top.addView(refresh,LinearLayout.LayoutParams(0,dp(48),1f))
+        val approvals=runCatching{
+            assets.open("kit-distribution-allowlist.json").bufferedReader().use{JSONObject(it.readText())}
+        }.getOrDefault(JSONObject())
         val sync=diaryTap("选择分发","按需分发 My Kit 组件",13f){
             if(!kitSyncBusy&&!kitLoading){
                 val snapshot=kitCache.get(owner)?.snapshot?.visible(bulkExcluded(owner))
-                val candidates=snapshot?.rows.orEmpty().filter{r->
-                    KitDistributionPolicy.eligible(r.repo.substringAfter('/'))&&r.groups.any{it.state==KitState.OUTDATED}&&r.groups.none{it.state==KitState.CONFLICT||it.state==KitState.UNKNOWN}
-                }
+                val distributable=snapshot?.let{KitAutoPolicy.targets(it,approvals).automatic}.orEmpty()
+                val candidates=distributable.keys.toList()
                 if(snapshot==null||candidates.isEmpty())toast("请刷新依赖；暂无可安全分发的更新")
                 else{
                     val checked=BooleanArray(candidates.size)
                     AlertDialog.Builder(this).setTitle("选择本次要更新的仓库")
-                        .setMultiChoiceItems(candidates.map{it.repo.substringAfter('/')+" · "+it.groups.count{g->g.state==KitState.OUTDATED}+" 项"}.toTypedArray(),checked){_,i,value->checked[i]=value}
+                        .setMultiChoiceItems(candidates.map{it.substringAfter('/')+" · "+distributable.getValue(it).size+" 项"}.toTypedArray(),checked){_,i,value->checked[i]=value}
                         .setNegativeButton("取消",null)
                         .setPositiveButton("继续"){_,_->
-                            val selected=candidates.filterIndexed{i,_->checked[i]}.map{it.repo}
+                            val selected=candidates.filterIndexed{i,_->checked[i]}
                             if(selected.isNotEmpty())AlertDialog.Builder(this).setTitle("确认分发 "+selected.size+" 个仓库")
                                 .setMessage(KitWorkflow.confirmation)
                                 .setNegativeButton("取消",null)
-                                .setPositiveButton("分发"){_,_->startKitSync(selected,snapshot.sha)}.show()
+                                .setPositiveButton("分发"){_,_->startKitSync(selected,snapshot.sha,distributable.filterKeys{it in selected})}.show()
                         }.show()
                 }
             }
@@ -1102,15 +1104,25 @@ class MainActivity:Activity() {
                     val snapshot=cached.snapshot.visible(bulkExcluded(account))
                     val groups=snapshot.rows.flatMap{it.groups}
                     val checked=java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(cached.checkedAt))
-                    info.text="MyKit "+snapshot.sha.take(8)+" · "+groups.count{it.state==KitState.OUTDATED}+" 项可更新 · "+groups.count{it.state==KitState.CONFLICT}+" 项冲突\n"+
+                    val distribution=KitAutoPolicy.targets(snapshot,approvals).automatic
+                    val canDistribute=distribution.values.sumOf{it.size}
+                    val separate=groups.count{it.state==KitState.OUTDATED}-canDistribute
+                    info.text="MyKit "+snapshot.sha.take(8)+" · "+canDistribute+" 项可分发 · "+separate+" 项需单独处理 · "+groups.count{it.state==KitState.CONFLICT}+" 项冲突\n"+
                         "缓存 "+checked+(if(kitLoading)" · 正在刷新" else "")+(error?.let{" · 刷新失败："+it}?:"")
-                    val legend=label(panel,"源码：✓ 一致   ↑ 可更新   ! 冲突   ◇ 人工审核   ? 未知   — 未登记",11f)
+                    val legend=label(panel,"源码：✓ 一致   ↑ 有新版   ! 未登记改动/缺失   ◇ 专用/人工   ? 未知   — 未登记",11f)
                     legend.setTextColor(colors.muted)
                     val titles=linkedMapOf("updater" to "更新","calendar" to "日历","requirements" to "需求",
-                        "storage" to "存储","upload" to "上传")
+                        "storage" to "存储","upload" to "上传","feature-usage" to "用量")
                     val keys=(titles.keys+groups.map{it.name}).distinct()
                     val columns=keys.map{titles[it]?:it}
-                    fun addRow(name:String,values:List<KitGroup?>,repo:String?){
+                    fun addRow(rawName:String,values:List<KitGroup?>,repo:String?){
+                        val name=when(rawName){
+                            "dual-sub-replay"->"Replay"
+                            "myplan"->"My Plan"
+                            "mythink"->"My Think"
+                            "mywork"->"My Work"
+                            else->rawName
+                        }
                         val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(42)}
                         val nameView=diaryText(name,13f,colors.text,repo==null)
                         row.addView(nameView,LinearLayout.LayoutParams(0,dp(42),2.2f))
@@ -1125,12 +1137,17 @@ class MainActivity:Activity() {
                             row.addView(cell,LinearLayout.LayoutParams(0,dp(42),1f))
                             if(repo!=null)cell.setOnClickListener{
                                 AlertDialog.Builder(this).setTitle(name+" · "+columns[i])
-                                    .setMessage(group?.detail?:"该组件未登记；不代表未使用。")
+                                    .setMessage(when{
+                                        group==null->"该组件未登记；不代表未使用。"
+                                        group.state==KitState.OUTDATED&&keys[i] !in distribution[repo].orEmpty()->
+                                            "有新版，但不在这次自动分发范围。\n\n"+group.detail
+                                        else->group.detail
+                                    })
                                     .setPositiveButton("关闭",null).show()
                             }
                             cell.contentDescription=name+" "+columns[i]+" "+(group?.state?.label?:"未登记")
                         }
-                        if(repo!=null)nameView.setOnClickListener{link("https://github.com/"+repo)}
+                        if(repo!=null)nameView.apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setOnClickListener{link("https://github.com/"+repo)}}
                         panel.addView(row)
                         if(repo!=null&&KitDistributionPolicy.eligible(repo.substringAfter('/')))
                             label(panel,KitAuto.status(this,repo),11f).apply{setTextColor(colors.muted);setPadding(0,0,0,dp(5))}
@@ -1177,7 +1194,7 @@ class MainActivity:Activity() {
         }
     }
 
-    private fun startKitSync(targets:List<String>,expectedSha:String){
+    private fun startKitSync(targets:List<String>,expectedSha:String,groups:Map<String,Set<String>>){
         if(kitSyncBusy||kitLoading)return
         val account=owner;val credential=token;val epoch=kitEpoch
         val excluded=bulkExcluded(account)
@@ -1187,7 +1204,7 @@ class MainActivity:Activity() {
             val workflow=KitWorkflow(applicationContext,credential)
             val result=runCatching{
                 synchronized(KitAuto.writeLock) {
-                workflow.syncOwners(targets,expectedSha,null,
+                workflow.syncOwners(targets,expectedSha,groups,
                     receipt={repo,result->result.getOrNull()?.let{KitAuto.record(applicationContext,repo,it,expectedSha)}},
                     mayPublish={!isDestroyed&&epoch==kitEpoch&&owner==account},
                     progress={message,url ->

@@ -11,7 +11,7 @@ internal object KitCachePolicy {
     fun shouldFetch(cached:CachedKit?,force:Boolean,loading:Boolean):Boolean =
         !loading && (force || cached==null)
     fun encode(value:CachedKit):String=JSONObject()
-        .put("schema",1).put("sha",value.snapshot.sha).put("checkedAt",value.checkedAt)
+        .put("schema",2).put("sha",value.snapshot.sha).put("checkedAt",value.checkedAt)
         .put("rows",JSONArray(value.snapshot.rows.map{r->
             JSONObject().put("repo",r.repo).put("groups",JSONArray(r.groups.map{g->
                 JSONObject().put("name",g.name).put("state",g.state.name).put("detail",g.detail)
@@ -19,7 +19,7 @@ internal object KitCachePolicy {
         })).toString()
     fun decode(raw:String):CachedKit{
         val j=JSONObject(raw)
-        require(j.getInt("schema")==1)
+        require(j.getInt("schema")==2)
         val a=j.getJSONArray("rows")
         val rows=(0 until a.length()).map{i->
             val row=a.getJSONObject(i);val groups=row.getJSONArray("groups")

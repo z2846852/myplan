@@ -108,7 +108,7 @@ internal object KitAuto {
         val pkg=hosts[repo.substringAfter('/')]?.pkg
         val version=pkg?.let{runCatching{c.packageManager.getPackageInfo(it,0).versionName}.getOrNull()}
         val install=version?.let{"手机已装 "+it}?:"手机安装未知"
-        if(r==null)return "本次分发包未跟踪 · "+install
+        if(r==null)return install
         val release=r.optString("release")
         val stage=if(release.isBlank())r.optString("stage","待核对") else "已发布 "+release
         return "分发 "+r.optString("commit").take(8)+" · "+stage+" · "+install
@@ -162,7 +162,8 @@ internal object KitAuto {
             val source=GitHubClient(context,KitDistributionPolicy.SOURCE).getJson("/git/ref/heads/main",token,100_000)
                 .getJSONObject("object").getString("sha")
             require(KitDistributionPolicy.validSha(source))
-            val shouldInspect=source!=p.getString("seen","")||now-p.getLong("check",0)>=RECHECK_MS
+            val shouldInspect=source!=p.getString("seen","")||now-p.getLong("check",0)>=RECHECK_MS||
+                KitCache(context).get(KitAutoPolicy.OWNER)==null
             if(shouldInspect&&allowed()){
                 val approval=context.assets.open("kit-distribution-allowlist.json").bufferedReader().use{JSONObject(it.readText())}
                 val snapshot=KitDependencies(context,token).inspect(normalized)

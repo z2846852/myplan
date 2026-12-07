@@ -18,14 +18,16 @@ internal data class KitSnapshot(val sha:String,val rows:List<KitRepo>){
     }
 }
 internal object KitCompare {
-    fun state(actual:String?,desired:String,baseline:String):KitState=when{
+    fun state(actual:String?,desired:String,baseline:String,overlay:String?=null):KitState=when{
         actual==desired->KitState.CURRENT
+        overlay!=null&&actual==overlay->KitState.MANUAL
         actual==null||actual!=baseline->KitState.CONFLICT
         else->KitState.OUTDATED
     }
     fun aggregate(states:List<KitState>):KitState=when{
         KitState.CONFLICT in states->KitState.CONFLICT
         KitState.UNKNOWN in states||states.isEmpty()->KitState.UNKNOWN
+        KitState.MANUAL in states->KitState.MANUAL
         KitState.OUTDATED in states->KitState.OUTDATED
         else->KitState.CURRENT
     }
@@ -132,9 +134,14 @@ internal class KitDependencies(private val context:Context,private val token:Str
                     for(i in 0 until a.length()){
                         val f=a.getJSONObject(i);val dest=f.getString("destination")
                         val actual=files[dest];val target=desired(f)
-                        val baseline=lock.optJSONObject(dest)?.optString("sha")?.takeIf{it.isNotBlank()}?:f.getString("baseline")
-                        val state=KitCompare.state(actual,target,baseline);states.add(state)
-                        detail.add(state.symbol+" "+dest+"\n当前："+(actual?.take(8)?:"缺失")+" → 目标："+target.take(8))
+                        val prior=lock.optJSONObject(dest)
+                        val baseline=prior?.optString("sha")?.takeIf{it.isNotBlank()}?:f.getString("baseline")
+                        val overlay=prior?.takeIf{it.optString("mode")=="local-overlay"&&it.optString("source")==f.getString("source")}
+                            ?.optString("overlayBlobSha")?.takeIf{it.matches(Regex("[a-f0-9]{40}"))}
+                        val state=KitCompare.state(actual,target,baseline,overlay);states.add(state)
+                        val explanation=if(state!=KitState.MANUAL)"" else if(baseline==target)
+                            "\n已登记的宿主补丁，原样保留" else "\n已登记的宿主补丁；MyKit 有新版，需人工合并"
+                        detail.add(state.symbol+" "+dest+"\n当前："+(actual?.take(8)?:"缺失")+" → 目标："+target.take(8)+explanation)
                     }
                     val state=KitCompare.aggregate(states)
                     if(spec.has("manual"))KitGroup(key,KitState.MANUAL,"人工审核："+spec.getString("manual")+" · 实际比较："+state.label+"\n\n"+detail.joinToString("\n\n"))
