@@ -107,7 +107,7 @@ def approved_specs(registry, policy):
         raise ValueError("invalid source catalog")
     specs={}
     for dest, allow in policy.items():
-        if dest not in {"myplan","mywork","tablegame","bettergame","aw-android"}:raise ValueError("unapproved destination repo")
+        if dest not in {"myplan","mywork","tablegame","bettergame","aw-android","dual-sub-replay"}:raise ValueError("unapproved destination repo")
         spec=registry["hosts"].get(dest) or registry["hosts"][allow["catalog"]]
         branch="master" if dest=="aw-android" else "main"
         if spec.get("branch")!=branch or allow.get("branch","main")!=branch:raise ValueError("unapproved destination branch")

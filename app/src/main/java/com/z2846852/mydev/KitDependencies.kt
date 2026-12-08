@@ -146,7 +146,7 @@ internal class KitDependencies(private val context:Context,private val token:Str
                     }
                     val state=KitCompare.aggregate(states)
                     if(spec.has("manual"))KitGroup(key,KitState.MANUAL,"人工审核："+spec.getString("manual")+" · 实际比较："+state.label+"\n\n"+detail.joinToString("\n\n"))
-                    else KitGroup(key,state,detail.joinToString("\n\n"),desiredBlobs)
+                    else KitGroup(key,state,(if(key=="updater"&&name=="dual-sub-replay")"分发范围：DSRPATCH 解码核心；Replay 界面与更新编排保留宿主实现。\n\n" else if(key=="updater"&&name=="mywork")"分发范围：Java/WebView 兼容更新器及公共差分解码器。\n\n" else "")+detail.joinToString("\n\n"),desiredBlobs)
                 }catch(e:Exception){KitGroup(key,KitState.UNKNOWN,e.message?:"读取失败")}
             }
             rows.add(KitRepo(repo,groups))

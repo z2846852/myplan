@@ -272,6 +272,27 @@
           }
         ],
         "componentLock": "mykit-feature-usage.lock.json"
+      },
+      "updater": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "compat/legacy-native/mywork/ApkUpdateManager.java",
+            "destination": "app/src/main/java/com/z2846852/bodytrace/ApkUpdateManager.java"
+          },
+          {
+            "source": "compat/legacy-native/mywork/GitHubReleaseCache.java",
+            "destination": "app/src/main/java/com/z2846852/bodytrace/GitHubReleaseCache.java"
+          },
+          {
+            "source": "compat/legacy-native/mywork/ApkDeltaPatch.java",
+            "destination": "app/src/main/java/com/z2846852/bodytrace/ApkDeltaPatch.java"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java",
+            "destination": "app/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java"
+          }
+        ]
       }
     }
   },
@@ -340,6 +361,15 @@
           }
         ],
         "componentLock": "mykit-feature-usage.lock.json"
+      },
+      "updater": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/DsrPatch.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/DsrPatch.kt"
+          }
+        ]
       }
     }
   },
