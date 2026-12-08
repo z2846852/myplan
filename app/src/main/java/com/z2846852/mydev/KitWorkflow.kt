@@ -12,7 +12,9 @@ import java.net.URL
 /** Exact reviewed export mappings; a registry change cannot silently enlarge public exports. */
 internal object KitDistributionPolicy {
     const val SOURCE="z2846852/mykit"
-    val hosts=setOf("myplan","mythink","mywork","tablegame")
+    val hosts=setOf("myplan","mythink","mywork","tablegame","dual-sub-replay")
+    const val USAGE="feature-usage"
+    val usageHosts=setOf("mythink","mywork","dual-sub-replay")
     fun list(a:JSONArray):List<JSONObject> = (0 until a.length()).map{a.getJSONObject(it)}
     fun validSha(s:String)=s.matches(Regex("[a-f0-9]{40}"))
     fun approveGroup(spec:JSONObject,allowed:JSONObject){
@@ -25,6 +27,11 @@ internal object KitDistributionPolicy {
         require(actual.all{validSha(it.getString("baseline"))}){"无效基线"}
     }
     fun lockPath(j:JSONObject)=if(j.isNull("legacyLock"))"" else j.getString("legacyLock")
+    fun reviewedUsage(rule:JSONObject, blobs:Map<String,String>):Boolean=runCatching{
+        val rows=list(rule.getJSONArray("files"))
+        val pinned=rows.associate{it.getString("destination") to it.getString("reviewedBlob")}
+        pinned.isNotEmpty()&&rows.size==pinned.size&&pinned.values.all(::validSha)&&pinned==blobs
+    }.getOrDefault(false)
     fun eligible(name:String)=name in hosts
 }
 
@@ -92,7 +99,7 @@ internal class KitWorkflow(private val context:Context,private val token:String)
         require(head(KIT)==rev){"My Kit 已变化，请先刷新依赖"}
     }
     private fun syncHost(name:String,host:JSONObject,allowed:JSONObject,rev:String,sourceTree:Map<String,JSONObject>,
-                         groupsToSync:Set<String>?,mayPublish:()->Boolean):String?{
+                         groupsToSync:Set<String>?,allowReviewedUsage:Boolean,mayPublish:()->Boolean):String?{
         val repo="z2846852/"+name
         val meta=api(repo,"")
         require(meta.getString("full_name").equals(repo,true)&&!meta.optBoolean("archived")&&meta.getString("default_branch")=="main"&&host.getString("branch")=="main"){"目标仓库已归档或身份/分支变化"}
@@ -125,6 +132,14 @@ internal class KitWorkflow(private val context:Context,private val token:String)
             if(spec.has("manual")||(groupsToSync!=null&&group !in groupsToSync))continue
             val rule=permitted.optJSONObject(group)?:continue
             KitDistributionPolicy.approveGroup(spec,rule)
+            val usage=group==KitDistributionPolicy.USAGE
+            if(usage){
+                require(allowReviewedUsage&&name in KitDistributionPolicy.usageHosts&&groupsToSync?.contains(group)==true){"用量组件须由用户手动分发"}
+                val proposed=KitDistributionPolicy.list(spec.getJSONArray("files")).associate{
+                    it.getString("destination") to sha(sourceTree[it.getString("source")]?.getString("sha").orEmpty())
+                }
+                require(KitDistributionPolicy.reviewedUsage(rule,proposed)){"用量代码与已审核版本不同，需重新审核；未写入"}
+            }
             val targets=linkedMapOf<String,String>()
             var changed=false
             for(f in KitDistributionPolicy.list(spec.getJSONArray("files"))){
@@ -145,6 +160,23 @@ internal class KitWorkflow(private val context:Context,private val token:String)
                     changed=true
                 }
                 if(state==KitState.OUTDATED||prior==null)saved.put(path,JSONObject().put("sha",desired).put("source",source).put("commit",rev))
+            }
+            if(usage&&changed&&rule.has("componentLock")){
+                val component=rule.getString("componentLock")
+                require(component=="mykit-feature-usage.lock.json"&&seen.add(component)){"无效用量锁"}
+                val legacy=json(repo,component,parent)
+                require(legacy.getInt("schema")==1&&legacy.getString("component")==group&&legacy.getString("source")==KIT){"用量锁来源变化"}
+                val rows=legacy.getJSONObject("files")
+                require(rows.keys().asSequence().toSet()==targets.keys){"用量锁文件范围变化"}
+                for((path,target) in targets){
+                    val row=rows.getJSONObject(path)
+                    val current=saved.getJSONObject(path)
+                    require(row.getString("source")==current.getString("source")){"用量锁路径变化"}
+                    if(row.getString("sha")!=target){
+                        row.put("sha",target).put("commit",rev)
+                    }
+                }
+                pending[component]=mode(component) to bytes(legacy)
             }
             val legacyPath=KitDistributionPolicy.lockPath(spec)
             if(changed&&legacyPath.isNotEmpty()){
@@ -178,7 +210,8 @@ internal class KitWorkflow(private val context:Context,private val token:String)
         syncOwners(repos,expectedSha,null,{_,_->}, {true},progress)
 
     fun syncOwners(repos:List<String>,expectedSha:String,groupsToSync:Map<String,Set<String>>?,
-                   receipt:(String,Result<String?>)->Unit,mayPublish:()->Boolean,progress:(String,String)->Unit):String{
+                   receipt:(String,Result<String?>)->Unit,mayPublish:()->Boolean,progress:(String,String)->Unit,
+                   allowReviewedUsage:Boolean=false):String{
         require(token.isNotBlank()){"请配置设备 PAT：My Kit Contents 读、目标 Contents 写"}
         require(repos.isNotEmpty()&&repos.distinct().size==repos.size&&repos.all{it.startsWith("z2846852/")&&KitDistributionPolicy.eligible(it.substringAfter('/'))}){"未登记或非法目标"}
         val rev=sha(expectedSha)
@@ -198,7 +231,7 @@ internal class KitWorkflow(private val context:Context,private val token:String)
             val result=runCatching{
                 val groupScope=groupsToSync?.get(repo)
                 if(groupsToSync!=null&&groupScope.isNullOrEmpty())null
-                else syncHost(name,hosts.getJSONObject(name),allow.getJSONObject(name),rev,sourceTree,groupScope,mayPublish)
+                else syncHost(name,hosts.getJSONObject(name),allow.getJSONObject(name),rev,sourceTree,groupScope,allowReviewedUsage,mayPublish)
             }
             receipt(repo,result)
             notes.add(name+"： "+result.fold(

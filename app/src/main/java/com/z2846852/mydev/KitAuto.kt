@@ -34,6 +34,18 @@ internal object KitAutoPolicy {
         }
         return Targets(targets,blocked)
     }
+    fun manualTargets(snapshot:KitSnapshot,allowed:JSONObject):Map<String,Set<String>>{
+        val targets=targets(snapshot,allowed).automatic.mapValues{it.value.toMutableSet()}.toMutableMap()
+        for(row in snapshot.rows){
+            val name=row.repo.substringAfter('/')
+            if(name !in KitDistributionPolicy.usageHosts||row.repo!="$OWNER/$name")continue
+            val usage=row.groups.firstOrNull{it.name==KitDistributionPolicy.USAGE&&it.state==KitState.OUTDATED}?:continue
+            val rule=allowed.optJSONObject(name)?.optJSONObject("groups")?.optJSONObject(usage.name)?:continue
+            if(KitDistributionPolicy.reviewedUsage(rule,usage.desiredBlobs))
+                targets.getOrPut(row.repo){linkedSetOf()}.add(usage.name)
+        }
+        return targets
+    }
     fun compatibleDescendant(comparison:JSONObject,protectedPaths:Set<String>):Boolean{
         if(comparison.optString("status")!="ahead")return false
         val files=comparison.optJSONArray("files")?:return false
@@ -94,6 +106,7 @@ internal object KitAuto {
     private val hosts=mapOf(
         "myplan" to Host("MyDev-release.apk","build.yml","com.z2846852.mydev"),
         "mythink" to Host("MyThink-release.apk","build.yml","com.z2846852.mysoul"),
+        "dual-sub-replay" to Host("DualSub-Replay.apk","personal-fast-apk.yml","com.z2846852.dualsubreplay"),
         "mywork" to Host("BodyTrace-release.apk","android.yml","com.z2846852.bodytrace"),
         "tablegame" to Host("TableGame-release.apk","android.yml","com.gamenest.app"))
     private fun receipts(c:Context)=runCatching{JSONObject(state(c).getString("receipts","{}")?:"{}")}.getOrDefault(JSONObject())
@@ -137,7 +150,7 @@ internal object KitAuto {
                     val destinations=scope.keys().asSequence().flatMap{group->
                         KitDistributionPolicy.list(scope.getJSONObject(group).getJSONArray("files"))
                             .asSequence().map{it.getString("destination")}
-                    }.toSet()+setOf("mykit-components.lock.json","mykit-update.lock.json","mykit-calendar.lock.json","mykit.lock")
+                    }.toSet()+setOf("mykit-components.lock.json","mykit-update.lock.json","mykit-calendar.lock.json","mykit-feature-usage.lock.json","mykit.lock")
                     val covered=sha==built||KitAutoPolicy.compatibleDescendant(get("/compare/$sha...$built"),destinations)
                     if(covered)return row.put("release",tag).put("stage","包已发布")
                 }

@@ -36,6 +36,15 @@ class KitWorkflowTest {
             assertTrue(runCatching{KitDistributionPolicy.approveGroup(changed,allowed())}.isFailure)
         }
     }
+    @Test fun usageReviewPinsAllBytesAndRejectsUnreviewedPaths(){
+        val rule=allowed()
+        rule.getJSONArray("files").getJSONObject(0).put("reviewedBlob",baseline)
+        assertTrue(KitDistributionPolicy.reviewedUsage(rule,mapOf(destination to baseline)))
+        assertFalse(KitDistributionPolicy.reviewedUsage(rule,mapOf(destination to "b".repeat(40))))
+        assertFalse(KitDistributionPolicy.reviewedUsage(rule,mapOf(destination to baseline,"other" to baseline)))
+        assertFalse(KitDistributionPolicy.reviewedUsage(rule,emptyMap()))
+    }
+
     @Test fun confirmationDescribesExplicitScopeAndIndependentRelease(){
         assertTrue(KitWorkflow.confirmation.contains("只分发你选择的仓库"))
         assertTrue(KitWorkflow.confirmation.contains("本机 PAT"))

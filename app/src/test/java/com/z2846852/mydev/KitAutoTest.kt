@@ -21,6 +21,28 @@ class KitAutoTest {
         assertTrue(result.blocked.contains("mythink/upload"))
     }
 
+    @Test fun oneTapAddsReviewedUsageWithoutEnablingBackgroundOrGames(){
+        val pin="a".repeat(40)
+        val dest="app/FeatureUsageSync.kt"
+        val files=org.json.JSONArray().put(JSONObject().put("destination",dest).put("reviewedBlob",pin))
+        val approval=JSONObject().put("groups",JSONObject().put("feature-usage",JSONObject().put("files",files)))
+        val approvals=JSONObject()
+        val names=listOf("mythink","mywork","dual-sub-replay","tablegame","myplan")
+        names.forEach{approvals.put(it,approval)}
+        val usage=KitGroup("feature-usage",KitState.OUTDATED,"",mapOf(dest to pin))
+        val snap=KitSnapshot("b".repeat(40),names.map{KitRepo("z2846852/$it",listOf(usage))})
+        val expected=names.take(3).associate{"z2846852/$it" to setOf("feature-usage")}
+        assertEquals(expected,KitAutoPolicy.manualTargets(snap,approvals))
+        assertTrue(KitAutoPolicy.targets(snap,approvals).automatic.isEmpty())
+        val changed=snap.copy(rows=snap.rows.map{it.copy(groups=listOf(usage.copy(desiredBlobs=mapOf(dest to "c".repeat(40)))))})
+        assertTrue(KitAutoPolicy.manualTargets(changed,approvals).isEmpty())
+        val conflicting=snap.copy(rows=snap.rows.map{it.copy(groups=listOf(usage.copy(state=KitState.CONFLICT)))})
+        assertTrue(KitAutoPolicy.manualTargets(conflicting,approvals).isEmpty())
+        assertEquals(expected-"z2846852/mywork",KitAutoPolicy.manualTargets(snap.visible(setOf("mywork")),approvals))
+        assertEquals(expected,KitAutoPolicy.manualTargets(
+            KitCachePolicy.decode(KitCachePolicy.encode(CachedKit(snap,1))).snapshot,approvals))
+    }
+
     @Test fun onlyExactOrDescendantReleaseAndUnknownBuildIsNotPublished(){
         val paths=setOf("vendor/UpdateManager.kt","mykit-components.lock.json")
         assertTrue(KitAutoPolicy.compatibleDescendant(JSONObject("""{"status":"ahead","files":[{"filename":"README.md"}]}"""),paths))

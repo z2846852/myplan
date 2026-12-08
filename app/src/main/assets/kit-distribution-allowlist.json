@@ -178,6 +178,41 @@
             "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UploadActionBar.kt"
           }
         ]
+      },
+      "feature-usage": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsage.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsage.java",
+            "reviewedBlob": "2858a554b6e50a47bb075a1ac72b374ed3bce451"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageFiles.java",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageFiles.java",
+            "reviewedBlob": "5cbbbda9c00032d5e244d50e996da24e3d78da57"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt",
+            "reviewedBlob": "fd99441d55c7847493f95a40382f9305408c1063"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt",
+            "reviewedBlob": "c4d12db3555c86d394448b4715e0b03e2a9bac4c"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt",
+            "reviewedBlob": "a6771bfd8e8ed284e2502ec907e8680c1549c199"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
+            "reviewedBlob": "b8d16862f22a46fdb1763a4ed2172a042afeb70f"
+          }
+        ]
       }
     }
   },
@@ -191,6 +226,52 @@
             "destination": "app/src/main/assets/contribution-calendar.js"
           }
         ]
+      },
+      "feature-usage": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsage.java",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsage.java",
+            "reviewedBlob": "2858a554b6e50a47bb075a1ac72b374ed3bce451"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageFiles.java",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsageFiles.java",
+            "reviewedBlob": "5cbbbda9c00032d5e244d50e996da24e3d78da57"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt",
+            "reviewedBlob": "fd99441d55c7847493f95a40382f9305408c1063"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt",
+            "reviewedBlob": "c4d12db3555c86d394448b4715e0b03e2a9bac4c"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt",
+            "reviewedBlob": "a6771bfd8e8ed284e2502ec907e8680c1549c199"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubClient.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/GitHubClient.kt",
+            "reviewedBlob": "9ed20034ce4ee9392def19586dd21bf16fbe2b83"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubRequestStats.java",
+            "destination": "app/src/main/java/com/z2846852/mykit/GitHubRequestStats.java",
+            "reviewedBlob": "473c329f67521a215f3e3d832637d131a8e9d7ee"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
+            "reviewedBlob": "b8d16862f22a46fdb1763a4ed2172a042afeb70f"
+          }
+        ],
+        "componentLock": "mykit-feature-usage.lock.json"
       }
     }
   },
@@ -209,6 +290,56 @@
             "destination": "scripts/check_update_version_contract.py"
           }
         ]
+      }
+    }
+  },
+  "dual-sub-replay": {
+    "groups": {
+      "feature-usage": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsage.java",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsage.java",
+            "reviewedBlob": "2858a554b6e50a47bb075a1ac72b374ed3bce451"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageFiles.java",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsageFiles.java",
+            "reviewedBlob": "5cbbbda9c00032d5e244d50e996da24e3d78da57"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt",
+            "reviewedBlob": "fd99441d55c7847493f95a40382f9305408c1063"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt",
+            "reviewedBlob": "c4d12db3555c86d394448b4715e0b03e2a9bac4c"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt",
+            "reviewedBlob": "a6771bfd8e8ed284e2502ec907e8680c1549c199"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubClient.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/GitHubClient.kt",
+            "reviewedBlob": "9ed20034ce4ee9392def19586dd21bf16fbe2b83"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitHubRequestStats.java",
+            "destination": "app/src/main/java/com/z2846852/mykit/GitHubRequestStats.java",
+            "reviewedBlob": "473c329f67521a215f3e3d832637d131a8e9d7ee"
+          },
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
+            "destination": "app/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
+            "reviewedBlob": "b8d16862f22a46fdb1763a4ed2172a042afeb70f"
+          }
+        ],
+        "componentLock": "mykit-feature-usage.lock.json"
       }
     }
   }

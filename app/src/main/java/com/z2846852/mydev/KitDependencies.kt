@@ -9,7 +9,7 @@ import java.security.MessageDigest
 internal enum class KitState(val symbol:String,val label:String){
     CURRENT("✓","最新"),OUTDATED("↑","可更新"),CONFLICT("!","冲突"),MANUAL("◇","人工审核"),UNKNOWN("?","未知")
 }
-internal data class KitGroup(val name:String,val state:KitState,val detail:String)
+internal data class KitGroup(val name:String,val state:KitState,val detail:String,val desiredBlobs:Map<String,String> = emptyMap())
 internal data class KitRepo(val repo:String,val groups:List<KitGroup>)
 internal data class KitSnapshot(val sha:String,val rows:List<KitRepo>){
     fun visible(excluded:Set<String>):KitSnapshot {
@@ -130,10 +130,11 @@ internal class KitDependencies(private val context:Context,private val token:Str
                 else try{
                     val (files,lock)=requireNotNull(local).getOrThrow()
                     val a=spec.getJSONArray("files");val states=mutableListOf<KitState>()
-                    val detail=mutableListOf<String>()
+                    val detail=mutableListOf<String>();val desiredBlobs=linkedMapOf<String,String>()
                     for(i in 0 until a.length()){
                         val f=a.getJSONObject(i);val dest=f.getString("destination")
                         val actual=files[dest];val target=desired(f)
+                        if(key=="feature-usage")desiredBlobs[dest]=target
                         val prior=lock.optJSONObject(dest)
                         val baseline=prior?.optString("sha")?.takeIf{it.isNotBlank()}?:f.getString("baseline")
                         val overlay=prior?.takeIf{it.optString("mode")=="local-overlay"&&it.optString("source")==f.getString("source")}
@@ -145,7 +146,7 @@ internal class KitDependencies(private val context:Context,private val token:Str
                     }
                     val state=KitCompare.aggregate(states)
                     if(spec.has("manual"))KitGroup(key,KitState.MANUAL,"人工审核："+spec.getString("manual")+" · 实际比较："+state.label+"\n\n"+detail.joinToString("\n\n"))
-                    else KitGroup(key,state,detail.joinToString("\n\n"))
+                    else KitGroup(key,state,detail.joinToString("\n\n"),desiredBlobs)
                 }catch(e:Exception){KitGroup(key,KitState.UNKNOWN,e.message?:"读取失败")}
             }
             rows.add(KitRepo(repo,groups))

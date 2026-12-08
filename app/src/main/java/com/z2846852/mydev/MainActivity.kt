@@ -1022,24 +1022,29 @@ class MainActivity:Activity() {
         val approvals=runCatching{
             assets.open("kit-distribution-allowlist.json").bufferedReader().use{JSONObject(it.readText())}
         }.getOrDefault(JSONObject())
-        val sync=diaryTap("选择分发","按需分发 My Kit 组件",13f){
+        val sync=diaryTap("一键分发","一次分发全部已审核并且没有冲突的组件",13f){
             if(!kitSyncBusy&&!kitLoading){
                 val snapshot=kitCache.get(owner)?.snapshot?.visible(bulkExcluded(owner))
-                val distributable=snapshot?.let{KitAutoPolicy.targets(it,approvals).automatic}.orEmpty()
-                val candidates=distributable.keys.toList()
-                if(snapshot==null||candidates.isEmpty())toast("请刷新依赖；暂无可安全分发的更新")
+                val distributable=snapshot?.let{KitAutoPolicy.manualTargets(it,approvals)}.orEmpty()
+                if(snapshot==null)toast("尚未检查依赖，请先刷新")
+                else if(distributable.isEmpty())toast("没有可分发项；需审核或专用的组件不会分发")
                 else{
-                    val checked=BooleanArray(candidates.size)
-                    AlertDialog.Builder(this).setTitle("选择本次要更新的仓库")
-                        .setMultiChoiceItems(candidates.map{it.substringAfter('/')+" · "+distributable.getValue(it).size+" 项"}.toTypedArray(),checked){_,i,value->checked[i]=value}
+                    val targets=distributable.entries.joinToString("\n"){(repo,groups)->
+                        val name=when(val key=repo.substringAfter('/')){
+                            "dual-sub-replay"->"Replay"
+                            "mythink"->"My Think"
+                            "mywork"->"My Work"
+                            "myplan"->"My Plan"
+                            else->key
+                        }
+                        val labels=mapOf("updater" to "更新","calendar" to "日历","requirements" to "需求",
+                            "storage" to "本地存储","upload" to "上传","feature-usage" to "用量")
+                        name+"："+groups.joinToString("、"){labels[it]?:it}
+                    }
+                    AlertDialog.Builder(this).setTitle("一键分发 ${distributable.values.sumOf{it.size}} 项")
+                        .setMessage(targets+"\n\n只同步已审核的代码。各仓库自行出包；不会安装 APK 或修改用量设置。")
                         .setNegativeButton("取消",null)
-                        .setPositiveButton("继续"){_,_->
-                            val selected=candidates.filterIndexed{i,_->checked[i]}
-                            if(selected.isNotEmpty())AlertDialog.Builder(this).setTitle("确认分发 "+selected.size+" 个仓库")
-                                .setMessage(KitWorkflow.confirmation)
-                                .setNegativeButton("取消",null)
-                                .setPositiveButton("分发"){_,_->startKitSync(selected,snapshot.sha,distributable.filterKeys{it in selected})}.show()
-                        }.show()
+                        .setPositiveButton("分发"){_,_->startKitSync(distributable.keys.toList(),snapshot.sha,distributable)}.show()
                 }
             }
         }
@@ -1094,7 +1099,7 @@ class MainActivity:Activity() {
                     refresh.isEnabled=!kitLoading&&!kitSyncBusy
                     refresh.text=if(kitLoading)"检查中…" else "刷新依赖"
                     sync.isEnabled=!kitSyncBusy&&!kitLoading
-                    sync.text=if(kitSyncBusy)"处理中…" else "选择分发"
+                    sync.text=if(kitSyncBusy)"处理中…" else "一键分发"
                     syncStatus.text=kitSyncMessage+" · 查看构建"
                     syncStatus.visibility=if(kitSyncMessage.isBlank())View.GONE else View.VISIBLE
                     if(cached==null){
@@ -1104,12 +1109,12 @@ class MainActivity:Activity() {
                     val snapshot=cached.snapshot.visible(bulkExcluded(account))
                     val groups=snapshot.rows.flatMap{it.groups}
                     val checked=java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(cached.checkedAt))
-                    val distribution=KitAutoPolicy.targets(snapshot,approvals).automatic
+                    val distribution=KitAutoPolicy.manualTargets(snapshot,approvals)
                     val canDistribute=distribution.values.sumOf{it.size}
                     val separate=groups.count{it.state==KitState.OUTDATED}-canDistribute
                     info.text="MyKit "+snapshot.sha.take(8)+" · "+canDistribute+" 项可分发 · "+separate+" 项需单独处理 · "+groups.count{it.state==KitState.CONFLICT}+" 项冲突\n"+
                         "缓存 "+checked+(if(kitLoading)" · 正在刷新" else "")+(error?.let{" · 刷新失败："+it}?:"")
-                    val legend=label(panel,"源码：✓ 一致   ↑ 有新版   ! 未登记改动/缺失   ◇ 专用/人工   ? 未知   — 未登记",11f)
+                    val legend=label(panel,"源码：✓ 一致   ↑ 可分发   ! 未登记改动/缺失   ◇ 需审核/专用   ? 未知   — 未登记",11f)
                     legend.setTextColor(colors.muted)
                     val titles=linkedMapOf("updater" to "更新","calendar" to "日历","requirements" to "需求",
                         "storage" to "存储","upload" to "上传","feature-usage" to "用量")
@@ -1128,8 +1133,9 @@ class MainActivity:Activity() {
                         row.addView(nameView,LinearLayout.LayoutParams(0,dp(42),2.2f))
                         for(i in keys.indices){
                             val group=values.getOrNull(i)
-                            val text=if(repo==null)columns[i] else group?.state?.symbol?:"—"
-                            val tint=if(repo==null)colors.muted else when(group?.state){
+                            val needsReview=repo!=null&&group?.state==KitState.OUTDATED&&keys[i] !in distribution[repo].orEmpty()
+                            val text=if(repo==null)columns[i] else if(needsReview)"◇" else group?.state?.symbol?:"—"
+                            val tint=if(repo==null)colors.muted else if(needsReview)colors.blue else when(group?.state){
                                 KitState.CURRENT->colors.green;KitState.OUTDATED->colors.amber
                                 KitState.CONFLICT->colors.red;KitState.MANUAL->colors.blue;else->colors.muted
                             }
@@ -1139,13 +1145,13 @@ class MainActivity:Activity() {
                                 AlertDialog.Builder(this).setTitle(name+" · "+columns[i])
                                     .setMessage(when{
                                         group==null->"该组件未登记；不代表未使用。"
-                                        group.state==KitState.OUTDATED&&keys[i] !in distribution[repo].orEmpty()->
-                                            "有新版，但不在这次自动分发范围。\n\n"+group.detail
+                                        needsReview->
+                                            "有新版，但还未审核或不在分发范围。\n\n"+group.detail
                                         else->group.detail
                                     })
                                     .setPositiveButton("关闭",null).show()
                             }
-                            cell.contentDescription=name+" "+columns[i]+" "+(group?.state?.label?:"未登记")
+                            cell.contentDescription=name+" "+columns[i]+" "+(if(needsReview)"需审核" else group?.state?.label?:"未登记")
                         }
                         if(repo!=null)nameView.apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setOnClickListener{link("https://github.com/"+repo)}}
                         panel.addView(row)
@@ -1204,7 +1210,7 @@ class MainActivity:Activity() {
             val workflow=KitWorkflow(applicationContext,credential)
             val result=runCatching{
                 synchronized(KitAuto.writeLock) {
-                workflow.syncOwners(targets,expectedSha,groups,
+                workflow.syncOwners(targets,expectedSha,groups,allowReviewedUsage=true,
                     receipt={repo,result->result.getOrNull()?.let{KitAuto.record(applicationContext,repo,it,expectedSha)}},
                     mayPublish={!isDestroyed&&epoch==kitEpoch&&owner==account},
                     progress={message,url ->
