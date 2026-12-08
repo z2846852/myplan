@@ -5,7 +5,8 @@ data class UpdateConfig(
     val tagPrefix: String,
     val apkAsset: String,
     val manifestAsset: String,
-    val requiresToken: Boolean = true
+    val requiresToken: Boolean = true,
+    val preferSystemInstaller: Boolean = false
 ) {
     init {
         require(repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))

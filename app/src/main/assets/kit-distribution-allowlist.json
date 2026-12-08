@@ -342,5 +342,19 @@
         "componentLock": "mykit-feature-usage.lock.json"
       }
     }
+  },
+  "bettergame": {
+    "groups": {
+      "updater": {
+        "legacyLock": "mykit-update.lock.json",
+        "files": [
+          {
+            "source": "compat/legacy-native/UpdateManager.kt.template",
+            "destination": "app/src/main/java/com/z2846852/better/UpdateManager.kt",
+            "profile": "game"
+          }
+        ]
+      }
+    }
   }
 }

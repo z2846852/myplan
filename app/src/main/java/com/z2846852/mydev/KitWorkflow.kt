@@ -12,7 +12,7 @@ import java.net.URL
 /** Exact reviewed export mappings; a registry change cannot silently enlarge public exports. */
 internal object KitDistributionPolicy {
     const val SOURCE="z2846852/mykit"
-    val hosts=setOf("myplan","mythink","mywork","tablegame","dual-sub-replay")
+    val hosts=setOf("myplan","mythink","mywork","tablegame","bettergame","dual-sub-replay")
     const val USAGE="feature-usage"
     val usageHosts=setOf("mythink","mywork","dual-sub-replay")
     fun list(a:JSONArray):List<JSONObject> = (0 until a.length()).map{a.getJSONObject(it)}

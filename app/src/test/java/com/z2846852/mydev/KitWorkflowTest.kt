@@ -14,6 +14,7 @@ class KitWorkflowTest {
         KitDistributionPolicy.approveGroup(spec(),allowed())
         assertTrue(KitDistributionPolicy.eligible("mythink"))
         assertTrue(KitDistributionPolicy.eligible("myplan"))
+        assertTrue(KitDistributionPolicy.eligible("bettergame"))
         assertFalse(KitDistributionPolicy.eligible("mydev"))
         assertFalse(KitDistributionPolicy.eligible("mysoul"))
         assertFalse(KitDistributionPolicy.eligible("mydiary"))

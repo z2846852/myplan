@@ -295,7 +295,13 @@ class UpdateManager(private val activity: android.app.Activity, private val conf
                 var reason="没有匹配的差分"
                 if(!used){
                     apk.delete()
-                    for(i in 0 until patches.length()){
+                    // Like Replay, finish an already-started full download instead of restarting a patch.
+                    val fullIdentity=File(full.path+".sha256")
+                    val resumeFull=full.length() in 1..targetSize && runCatching{
+                        fullIdentity.readText()==targetHash+":"+targetSize
+                    }.getOrDefault(false)
+                    if(resumeFull)reason="继续未完成的完整包"
+                    for(i in 0 until (if(resumeFull)0 else patches.length())){
                         val p=patches.getJSONObject(i)
                         if(p.getString("from_sha256")!=oldHash || p.getLong("from_version_code")!=currentVersion)continue
                         val patchSize=p.getLong("bytes")
@@ -373,6 +379,14 @@ class UpdateManager(private val activity: android.app.Activity, private val conf
             toast("无法打开系统安装权限设置："+(e.message?:""))
         }
     }
+    private fun openSystemInstaller(apk:File){
+        val uri=FileProvider.getUriForFile(activity,activity.packageName+".mykit.updates",apk)
+        val intent=Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData=android.content.ClipData.newRawUri("APK",uri)
+        activity.startActivity(intent)
+    }
+
     private fun install(apk:File){
         if(!activity.packageManager.canRequestPackageInstalls()){
             requestInstallPermission(apk)
@@ -386,6 +400,9 @@ class UpdateManager(private val activity: android.app.Activity, private val conf
             require(pi.packageName==activity.packageName && cert(apk.absolutePath)==cert()){"包名或签名不匹配"}
             val code=if(Build.VERSION.SDK_INT>=28)pi.longVersionCode else pi.versionCode.toLong()
             require(code>currentVersion){"安装包不是更新版本"}
+            // For affected hosts open the system installer directly from the foreground screen.
+            // If the ROM cannot handle it, keep the session route available as a fallback.
+            if(config.preferSystemInstaller&&runCatching{openSystemInstaller(apk)}.isSuccess)return
             val installer=pm.packageInstaller
             val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(activity.packageName)
@@ -412,13 +429,7 @@ class UpdateManager(private val activity: android.app.Activity, private val conf
             installPrefs.edit().putString("last_result",detail).apply()
             AlertDialog.Builder(activity).setTitle("无法提交安装").setMessage(detail).setPositiveButton("确定",null)
                 .setNeutralButton("传统安装"){_,_->
-                    try{
-                        val uri=FileProvider.getUriForFile(activity,activity.packageName+".mykit.updates",apk)
-                        val intent=Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        intent.clipData=android.content.ClipData.newRawUri("APK",uri)
-                        activity.startActivity(intent)
-                    }catch(ex:Exception){toast(ex.message?:"无法打开安装器")}
+                    try{openSystemInstaller(apk)}catch(ex:Exception){toast(ex.message?:"无法打开安装器")}
                 }.show()
         }
     }

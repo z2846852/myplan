@@ -26,4 +26,9 @@ class UpdateConfigTest {
         publicConfig.pinnedAssetUrl(143,"../App.apk")
     }
     @Test fun validManifest(){assertEquals(143,publicConfig.validateManifest(1,143,"App.apk"))}
+    @org.junit.Test fun systemInstallerPreferenceIsOptIn() {
+        val standard=UpdateConfig("owner/repo","v1.","app.apk","updates.json")
+        org.junit.Assert.assertFalse(standard.preferSystemInstaller)
+        org.junit.Assert.assertTrue(standard.copy(preferSystemInstaller=true).preferSystemInstaller)
+    }
 }

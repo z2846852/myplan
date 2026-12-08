@@ -3,14 +3,14 @@
   "source": "z2846852/mykit",
   "files": {
     "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt": {
-      "sha": "961fe677abf69138d21a45ec05cf5e0366d66587",
       "source": "mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt",
-      "commit": "9f25f73c64e8b863545ea0410df5e12e75c9fd0c"
+      "sha": "7c9aad77db3466d65fabdd767a4e004b91d99a28",
+      "commit": "9394f8b6b4b5a36caf4b3f6bb4f549c9e69edd59"
     },
     "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateConfig.kt": {
-      "sha": "1ea1f3ca407bcb1292b4b65c5f8af62fcba2e0bb",
       "source": "mykit/src/main/java/com/z2846852/mykit/UpdateConfig.kt",
-      "commit": "9f25f73c64e8b863545ea0410df5e12e75c9fd0c"
+      "sha": "f71ecb9427a93f53bf3cd1bb849ff726106f40df",
+      "commit": "9394f8b6b4b5a36caf4b3f6bb4f549c9e69edd59"
     },
     "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java": {
       "sha": "24bb2c5ce4771a4c3085ba3bce434608d86dc17f",

@@ -108,7 +108,8 @@ internal object KitAuto {
         "mythink" to Host("MyThink-release.apk","build.yml","com.z2846852.mysoul"),
         "dual-sub-replay" to Host("DualSub-Replay.apk","personal-fast-apk.yml","com.z2846852.dualsubreplay"),
         "mywork" to Host("BodyTrace-release.apk","android.yml","com.z2846852.bodytrace"),
-        "tablegame" to Host("TableGame-release.apk","android.yml","com.gamenest.app"))
+        "tablegame" to Host("TableGame-release.apk","android.yml","com.gamenest.app"),
+        "bettergame" to Host("better-game-lab.apk","android.yml","com.z2846852.better"))
     private fun receipts(c:Context)=runCatching{JSONObject(state(c).getString("receipts","{}")?:"{}")}.getOrDefault(JSONObject())
     fun record(c:Context,repo:String,sha:String,source:String){
         if(!KitDistributionPolicy.validSha(sha)||!KitDistributionPolicy.validSha(source))return
