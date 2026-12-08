@@ -38,7 +38,9 @@ class KitAutoTest {
         assertTrue(KitAutoPolicy.manualTargets(changed,approvals).isEmpty())
         val conflicting=snap.copy(rows=snap.rows.map{it.copy(groups=listOf(usage.copy(state=KitState.CONFLICT)))})
         assertTrue(KitAutoPolicy.manualTargets(conflicting,approvals).isEmpty())
-        assertEquals(expected-"z2846852/mywork",KitAutoPolicy.manualTargets(snap.visible(setOf("mywork")),approvals))
+        // Settings persist owner-qualified repository keys. Exercise that actual input shape.
+        assertEquals(expected-"z2846852/mywork",KitAutoPolicy.manualTargets(
+            snap.visible(setOf("Z2846852/MyWork")),approvals))
         assertEquals(expected,KitAutoPolicy.manualTargets(
             KitCachePolicy.decode(KitCachePolicy.encode(CachedKit(snap,1))).snapshot,approvals))
     }
