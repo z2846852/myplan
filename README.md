@@ -3,10 +3,10 @@
 Android 开发控制台：仓库、版本、CI/CD、需求看板和 Git 历史。本仓库只发布应用源码和安装包，不包含个人需求、使用记录或凭据。
 
 <!-- latest-release:start -->
-**最新正式版本：[v0.1.77](https://github.com/z2846852/myplan/releases/tag/v0.1.77)**
+**最新正式版本：[v0.1.78](https://github.com/z2846852/myplan/releases/tag/v0.1.78)**
 
-- **[下载完整 APK](https://github.com/z2846852/myplan/releases/download/v0.1.77/MyDev-release.apk)**
-- [差分包及更新清单](https://github.com/z2846852/myplan/releases/tag/v0.1.77) · [历史版本](https://github.com/z2846852/myplan/releases)
+- **[下载完整 APK](https://github.com/z2846852/myplan/releases/download/v0.1.78/MyDev-release.apk)**
+- [差分包及更新清单](https://github.com/z2846852/myplan/releases/tag/v0.1.78) · [历史版本](https://github.com/z2846852/myplan/releases)
 - 差分包：0 个
 <!-- latest-release:end -->
 
