@@ -107,9 +107,10 @@ def approved_specs(registry, policy):
         raise ValueError("invalid source catalog")
     specs={}
     for dest, allow in policy.items():
-        if dest not in {"myplan","mywork","tablegame"}:raise ValueError("unapproved destination repo")
+        if dest not in {"myplan","mywork","tablegame","bettergame","aw-android"}:raise ValueError("unapproved destination repo")
         spec=registry["hosts"].get(dest) or registry["hosts"][allow["catalog"]]
-        if spec.get("branch")!="main":raise ValueError("unapproved destination branch")
+        branch="master" if dest=="aw-android" else "main"
+        if spec.get("branch")!=branch or allow.get("branch","main")!=branch:raise ValueError("unapproved destination branch")
         groups={}
         for name, expected in allow["groups"].items():
             conf=spec["groups"].get(name)
@@ -125,7 +126,7 @@ def approved_specs(registry, policy):
             groups[name]={**conf,"files":rows}
         if any(not g.get("manual") and name not in allow["groups"] for name,g in spec["groups"].items()):
             raise ValueError("new automatic groups require review")
-        specs[dest]={"branch":"main","groups":groups}
+        specs[dest]={"branch":branch,"groups":groups}
     return specs
 
 def main():

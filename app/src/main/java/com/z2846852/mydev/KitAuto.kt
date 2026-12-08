@@ -109,7 +109,8 @@ internal object KitAuto {
         "dual-sub-replay" to Host("DualSub-Replay.apk","personal-fast-apk.yml","com.z2846852.dualsubreplay"),
         "mywork" to Host("BodyTrace-release.apk","android.yml","com.z2846852.bodytrace"),
         "tablegame" to Host("TableGame-release.apk","android.yml","com.gamenest.app"),
-        "bettergame" to Host("better-game-lab.apk","android.yml","com.z2846852.better"))
+        "bettergame" to Host("better-game-lab.apk","android.yml","com.z2846852.better"),
+        "aw-android" to Host("ActivityWatch-personal.apk","build.yml","net.activitywatch.android"))
     private fun receipts(c:Context)=runCatching{JSONObject(state(c).getString("receipts","{}")?:"{}")}.getOrDefault(JSONObject())
     fun record(c:Context,repo:String,sha:String,source:String){
         if(!KitDistributionPolicy.validSha(sha)||!KitDistributionPolicy.validSha(source))return
@@ -139,7 +140,7 @@ internal object KitAuto {
             val signed=assets!=null&&KitDistributionPolicy.list(assets).any{
                 it.optString("name")==host.apk&&it.optString("state")=="uploaded"&&it.optLong("size")>0
             }
-            if(signed&&tag.matches(Regex("v[0-9]+(?:\\.[0-9]+){1,3}"))){
+            if(signed&&tag.matches(Regex(if(repo.endsWith("/aw-android"))"personal-v1\\.[0-9]+" else "v[0-9]+(?:\\.[0-9]+){1,3}"))){
                 // Resolve the actual tag object; target_commitish can just be a mutable branch name.
                 var ref=get("/git/ref/tags/"+tag).getJSONObject("object")
                 repeat(3){if(ref.optString("type")=="tag"&&KitDistributionPolicy.validSha(ref.optString("sha")))

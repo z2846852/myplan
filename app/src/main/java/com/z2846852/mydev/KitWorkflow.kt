@@ -12,7 +12,7 @@ import java.net.URL
 /** Exact reviewed export mappings; a registry change cannot silently enlarge public exports. */
 internal object KitDistributionPolicy {
     const val SOURCE="z2846852/mykit"
-    val hosts=setOf("myplan","mythink","mywork","tablegame","bettergame","dual-sub-replay")
+    val hosts=setOf("myplan","mythink","mywork","tablegame","bettergame","aw-android","dual-sub-replay")
     const val USAGE="feature-usage"
     val usageHosts=setOf("mythink","mywork","dual-sub-replay")
     fun list(a:JSONArray):List<JSONObject> = (0 until a.length()).map{a.getJSONObject(it)}
@@ -33,6 +33,7 @@ internal object KitDistributionPolicy {
         pinned.isNotEmpty()&&rows.size==pinned.size&&pinned.values.all(::validSha)&&pinned==blobs
     }.getOrDefault(false)
     fun eligible(name:String)=name in hosts
+    fun branch(name:String):String=if(name=="aw-android")"master" else "main"
 }
 
 /** My Plan writes only explicitly selected hosts, using its existing device PAT.
@@ -46,7 +47,7 @@ internal class KitWorkflow(private val context:Context,private val token:String)
     }
     private fun api(repo:String,path:String)=GitHubClient(context,repo).getJson(path,token,16_000_000)
     private fun sha(value:String):String=value.also{require(KitDistributionPolicy.validSha(it)){"无效 Git SHA"}}
-    private fun head(repo:String)=sha(api(repo,"/git/ref/heads/main").getJSONObject("object").getString("sha"))
+    private fun head(repo:String)=sha(api(repo,"/git/ref/heads/"+KitDistributionPolicy.branch(repo.substringAfter('/'))).getJSONObject("object").getString("sha"))
     private fun tree(repo:String,treeSha:String):Map<String,JSONObject>{
         val j=api(repo,"/git/trees/"+sha(treeSha)+"?recursive=1")
         require(!j.optBoolean("truncated")){"文件树不完整"}
@@ -64,7 +65,7 @@ internal class KitWorkflow(private val context:Context,private val token:String)
     private fun json(repo:String,path:String,rev:String)=JSONObject(utf8(file(repo,path,rev)))
     private fun write(repo:String,path:String,method:String,body:JSONObject):JSONObject{
         require(repo.startsWith("z2846852/")&&KitDistributionPolicy.eligible(repo.substringAfter('/')))
-        require((method=="POST"&&path in setOf("/git/blobs","/git/trees","/git/commits"))||(method=="PATCH"&&path=="/git/refs/heads/main"))
+        require((method=="POST"&&path in setOf("/git/blobs","/git/trees","/git/commits"))||(method=="PATCH"&&path=="/git/refs/heads/"+KitDistributionPolicy.branch(repo.substringAfter('/'))))
         check(!Thread.currentThread().isInterrupted)
         val client=GitHubClient(context,repo)
         val c=(URL(client.repositoryUrl+path).openConnection() as HttpURLConnection).apply{
@@ -102,7 +103,8 @@ internal class KitWorkflow(private val context:Context,private val token:String)
                          groupsToSync:Set<String>?,allowReviewedUsage:Boolean,mayPublish:()->Boolean):String?{
         val repo="z2846852/"+name
         val meta=api(repo,"")
-        require(meta.getString("full_name").equals(repo,true)&&!meta.optBoolean("archived")&&meta.getString("default_branch")=="main"&&host.getString("branch")=="main"){"目标仓库已归档或身份/分支变化"}
+        val branch=KitDistributionPolicy.branch(name)
+        require(meta.getString("full_name").equals(repo,true)&&!meta.optBoolean("archived")&&meta.getString("default_branch")==branch&&host.getString("branch")==branch&&allowed.optString("branch","main")==branch){"目标仓库已归档或身份/分支变化"}
         require(meta.optJSONObject("permissions")?.optBoolean("push",true)!=false){"PAT 无写权限"}
         val parent=head(repo)
         val baseTree=sha(api(repo,"/git/commits/"+parent).getJSONObject("tree").getString("sha"))
@@ -202,7 +204,7 @@ internal class KitWorkflow(private val context:Context,private val token:String)
         val c=sha(write(repo,"/git/commits","POST",JSONObject().put("message","chore(mykit): sync reviewed snapshots "+rev.take(12)).put("tree",t).put("parents",JSONArray().put(parent))).getString("sha"))
         require(head(KIT)==rev&&head(repo)==parent){"源或宿主已更新；未更新分支"}
         require(mayPublish()){"本次自动分发已停止"}
-        val result=write(repo,"/git/refs/heads/main","PATCH",JSONObject().put("sha",c).put("force",false))
+        val result=write(repo,"/git/refs/heads/"+branch,"PATCH",JSONObject().put("sha",c).put("force",false))
         require(result.getJSONObject("object").getString("sha")==c){"分支更新结果未知，请刷新核对"}
         return c
     }
