@@ -8,6 +8,8 @@
         <package android:name="com.z2846852.bodytrace"/>
         <package android:name="com.z2846852.dualsubreplay"/>
         <package android:name="com.gamenest.app"/>
+        <package android:name="com.z2846852.better"/>
+        <package android:name="net.activitywatch.android"/>
     </queries>
     <application android:icon="@drawable/mykit_launcher" android:roundIcon="@drawable/mykit_launcher" android:label="myplan" android:allowBackup="false" android:theme="@style/DevTheme" android:usesCleartextTraffic="false">
         <service android:name=".RepoWatchJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
