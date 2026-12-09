@@ -741,7 +741,7 @@ class MainActivity:Activity() {
             }
             if(activeLane==BoardLane.DECISION){
                 val bar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-                ReviewSlice.values().forEach{slice->
+                ReviewSlice.visible.forEach{slice->
                     val number=cards.count{BoardWorkflow.inReview(it.second,slice)}
                     val action=diaryTap(slice.title+" "+number,slice.title,13f,if(reviewSlice==slice)colors.blue else colors.muted){reviewSlice=slice;render()}
                     action.background=shape(if(reviewSlice==slice)colors.selected else colors.panel,9)

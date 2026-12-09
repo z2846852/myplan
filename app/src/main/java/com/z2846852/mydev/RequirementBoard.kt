@@ -7,7 +7,8 @@ import org.json.JSONObject
 internal enum class BoardLane(val title:String){
     IDEAS("点子"), BACKLOG("未开始"), ACTIVE("进行中"), DECISION("待审核"), DELIVERY("已完成")
 }
-internal data class BoardCard(val id:String,val title:String,val state:String,val detail:String,val proposal:String="",val decision:String="",val unassigned:Boolean=false,val targetRepo:String="",val claimOwner:String="",val claimedAt:String="",val followUp:String=""){
+internal data class BoardCard(val id:String,val title:String,val state:String,val detail:String,val proposal:String="",val decision:String="",val unassigned:Boolean=false,val targetRepo:String="",val claimOwner:String="",val claimedAt:String="",val followUp:String="",val kind:String=""){
+    val isBug get()=BoardReviewKind.isBug(kind,title)
     val needsIntervention get()=state in setOf("PENDING_INTERVENTION","BLOCKED","NEEDS_DECISION","PENDING_APPROVAL")&&decision.isNotBlank()
     val lane get()=BoardWorkflow.lane(this)
     val statusColor get()=when(state){
@@ -20,6 +21,18 @@ internal data class BoardCard(val id:String,val title:String,val state:String,va
     }
     val statusText get()=BoardWorkflow.step(this).title
 
+}
+internal object BoardReviewKind {
+    private val bugLabels=setOf("bug","fix","defect","type:bug","soul:bug","故障","缺陷","错误")
+    private val featureLabels=setOf("feature","enhancement","requirement","type:feature","需求","功能")
+    private val prefix=Regex("""^(?:[\[【（(]\s*)?(?:bug(?=$|[\s:：\[【\]】)）\-]|[\u3400-\u9fff])|缺陷|故障|闪退|崩溃)""",RegexOption.IGNORE_CASE)
+    fun isBug(kind:String,title:String):Boolean=when(kind.trim().lowercase(java.util.Locale.ROOT)){
+        in bugLabels->true
+        in featureLabels->false
+        else->prefix.containsMatchIn(title.trim())
+    }
+    fun fromLabels(labels:Set<String>)=if(labels.any{it.trim().lowercase(java.util.Locale.ROOT) in bugLabels})"bug"
+        else if(labels.any{it.trim().lowercase(java.util.Locale.ROOT) in featureLabels})"feature" else ""
 }
 internal object RequirementBoard{
     fun acceptFeedback(text:String,id:String,expectedTitle:String):String{
@@ -44,7 +57,7 @@ internal object RequirementBoard{
             it.optJSONArray("refs")?.let{a->(0 until a.length()).joinToString("\n"){i->a.optString(i)}}.orEmpty())
             .filter{part->part.isNotBlank()}.joinToString("\n\n")
         val status=it.getString("status").trim().uppercase(java.util.Locale.ROOT)
-        BoardCard(it.getString("id"),raw,if(status=="NEW")"IDEA" else status,detail,proposal,it.optString("decision"),it.optBoolean("unassigned"),it.optString("target_repo"),it.optJSONObject("claim")?.optString("owner").orEmpty(),it.optJSONObject("claim")?.optString("claimed_at").orEmpty(),it.optString("follow_up"))
+        BoardCard(it.getString("id"),raw,if(status=="NEW")"IDEA" else status,detail,proposal,it.optString("decision"),it.optBoolean("unassigned"),it.optString("target_repo"),it.optJSONObject("claim")?.optString("owner").orEmpty(),it.optJSONObject("claim")?.optString("claimed_at").orEmpty(),it.optString("follow_up"),listOf("kind","type","category").map{key->it.optString(key)}.firstOrNull{it.isNotBlank()}.orEmpty())
     }
     fun formal(r:EditableRequirement)=BoardCard(r.id,r.requirement,"UNKNOWN","验收："+r.acceptance+"\n\n测试覆盖："+r.coverage)
     fun issue(r:QueueTicket):BoardCard{
@@ -61,7 +74,7 @@ internal object RequirementBoard{
             "soul:ready" in r.labels->"READY"
             else->"UNKNOWN"
         }
-        return BoardCard("#"+r.number,r.displayTitle,state,r.url)
+        return BoardCard("#"+r.number,r.displayTitle,state,r.url,kind=BoardReviewKind.fromLabels(r.labels))
     }
 }
 internal data class CachedBoard(val cards:List<BoardCard>,val checkedAt:Long)
@@ -79,7 +92,7 @@ internal class BoardCache(context:Context){
                 val r=a.getJSONObject(it)
                 val id=r.getString("id")
                 val status=r.getString("state")
-                BoardCard(id,r.getString("title"),if(id.startsWith("FB-")&&status=="NEW")"IDEA" else status,r.getString("detail"),r.optString("proposal"),r.optString("decision"),r.optBoolean("unassigned"),r.optString("target_repo"),r.optString("claim_owner"),r.optString("claimed_at"),r.optString("follow_up"))
+                BoardCard(id,r.getString("title"),if(id.startsWith("FB-")&&status=="NEW")"IDEA" else status,r.getString("detail"),r.optString("proposal"),r.optString("decision"),r.optBoolean("unassigned"),r.optString("target_repo"),r.optString("claim_owner"),r.optString("claimed_at"),r.optString("follow_up"),r.optString("kind"))
             },obj.getLong("checkedAt"))
         }.getOrNull()
     }
@@ -95,7 +108,7 @@ internal class BoardCache(context:Context){
     }
     fun put(repo:String,board:CachedBoard){
         val a=JSONArray()
-        board.cards.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("state",it.state).put("detail",it.detail).put("proposal",it.proposal).put("decision",it.decision).put("unassigned",it.unassigned).put("target_repo",it.targetRepo).put("claim_owner",it.claimOwner).put("claimed_at",it.claimedAt).put("follow_up",it.followUp))}
+        board.cards.forEach{a.put(JSONObject().put("id",it.id).put("title",it.title).put("state",it.state).put("detail",it.detail).put("proposal",it.proposal).put("decision",it.decision).put("unassigned",it.unassigned).put("target_repo",it.targetRepo).put("claim_owner",it.claimOwner).put("claimed_at",it.claimedAt).put("follow_up",it.followUp).put("kind",it.kind))}
         prefs.edit().putString(repo,JSONObject().put("cards",a).put("checkedAt",board.checkedAt).toString()).apply()
     }
 }

@@ -1,6 +1,9 @@
 package com.z2846852.mydev
 
-internal enum class ReviewSlice(val title:String){ALL("全部"), ACCEPTANCE("待验收"), INTERVENTION("待介入")}
+internal enum class ReviewSlice(val title:String){
+    ALL("全部"), ACCEPTANCE("待验收"), REQUIREMENTS("需求"), BUGS("Bug"), INTERVENTION("待介入");
+    companion object { val visible=listOf(ALL,REQUIREMENTS,BUGS,INTERVENTION) }
+}
 
 internal enum class BoardStep(val title:String,val hint:String) {
     IDEA("新点子","选中加入「未开始」，不会自动开工"),
@@ -30,6 +33,8 @@ internal object BoardWorkflow {
     fun inReview(card:BoardCard,slice:ReviewSlice)=when(slice){
         ReviewSlice.ALL->card.lane==BoardLane.DECISION
         ReviewSlice.ACCEPTANCE->step(card)==BoardStep.ACCEPTANCE
+        ReviewSlice.REQUIREMENTS->step(card)==BoardStep.ACCEPTANCE&&!card.isBug
+        ReviewSlice.BUGS->step(card)==BoardStep.ACCEPTANCE&&card.isBug
         ReviewSlice.INTERVENTION->step(card)==BoardStep.INTERVENTION
     }
     fun lane(card:BoardCard):BoardLane?=when(step(card)){
