@@ -95,7 +95,7 @@
         "files": [
           {
             "source": "mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt",
-            "destination": "vendor/mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt"
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt"
           }
         ]
       }
@@ -228,7 +228,7 @@
         "files": [
           {
             "source": "mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt",
-            "destination": "vendor/mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt"
+            "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt"
           }
         ]
       }
