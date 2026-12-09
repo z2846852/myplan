@@ -424,41 +424,6 @@ class MainActivity:Activity() {
         }
         lateinit var render:()->Unit
         attentionAction={render()}
-        fun syncCapture(id:String){
-            if(busy||boardUploadGate.get())return
-            val row=runCatching{pending().getJSONObject(id)}.getOrElse{toast("找不到本地点子");return}
-            val repo=captureRepo
-            val captured=FeedbackInbox.withProject(row.getString("text"),row.getString("repo"),captureRepo)
-            if(credential.isBlank()){note="点子已存本机；配置 PAT 后可重试";render();return}
-            if(!beginGitUpload())return
-            busy=true;refresh.isEnabled=false;note="点子已存本机，正在同步…";render()
-            dashboardBulk.execute{
-                val result=runCatching{
-                    val source=Source(applicationContext,credential)
-                    val remote=source.feedbackDocument(repo,"main")
-                    gitUploadPhase(2)
-                    if(FeedbackInbox.rows(remote.text).any{it.getString("id")==id}){gitUploadPhase(4);remote}
-                    else source.syncFeedback(repo,RequirementDraft(remote.branch,remote.sha,FeedbackInbox.empty,captured),knownRemote=remote,phase=::gitUploadPhase)
-                }
-                runOnUiThread{
-                    endGitUpload()
-                    if(g!=generation)boardUploadObserver?.invoke()
-                    if(account==owner&&credential==token){
-                        result.onSuccess{remote->
-                            runCatching{
-                                boardCache.mergeFeedback(repo,RequirementBoard.feedback(remote.text))
-                                reconcileCaptures(RequirementBoard.feedback(remote.text))
-                            }
-                        }
-                    }
-                    if(g==generation&&!isDestroyed){
-                        busy=false;refresh.isEnabled=true
-                        note=result.fold({"已同步"},{ "已留在本机，点卡片可重试："+(it.message?:"同步失败") })
-                        render()
-                    }
-                }
-            }
-        }
         fun assign(repo:String,item:BoardCard,target:String){
             if(busy||boardUploadGate.get()||credential.isBlank())return
             if(!beginGitUpload())return
@@ -539,13 +504,18 @@ class MainActivity:Activity() {
                 val results=mutableMapOf<String,RequirementDocument>()
                 snapshot.groupBy{it.repo}.forEach{(repo,items)->
                     runCatching{
-                        val remote=source.feedbackDocument(repo,"main")
-                        gitUploadPhase(2)
-                        val edited=items.fold(remote.text){body,item->item.apply(body)}
-                        gitUploadPhase(3)
-                        val receipt=source.syncFeedback(repo,RequirementDraft(remote.branch,remote.sha,remote.text,edited),knownRemote=remote)
-                        gitUploadPhase(4)
-                        receipt
+                        fun publish():RequirementDocument{
+                            val remote=source.feedbackDocument(repo,"main")
+                            gitUploadPhase(2)
+                            val edited=items.fold(remote.text){body,item->item.apply(body)}
+                            gitUploadPhase(3)
+                            val receipt=source.syncFeedback(repo,RequirementDraft(remote.branch,remote.sha,remote.text,edited),knownRemote=remote)
+                            gitUploadPhase(4)
+                            return receipt
+                        }
+                        try{publish()}catch(e:IllegalArgumentException){
+                            if(items.all{it.queued}&&e.message?.startsWith("同步 HTTP 409")==true)publish() else throw e
+                        }
                     }.onSuccess{results[repo]=it;sent+=items}
                         .onFailure{errors+=repo.substringAfter('/')+"："+(it.message?:"上传失败")}
                 }
@@ -641,7 +611,15 @@ class MainActivity:Activity() {
         boardUploadSlot?.addView(uploadBar)
         fun queueSelected(items:List<Pair<String,BoardCard>>){
             if(busy||uploadRunning||items.isEmpty())return
-            stage(items.map{(repo,item)->PendingReview(repo,item,queued=true)})
+            runCatching{
+                val local=pending()
+                items.map{(repo,item)->
+                    val captured=local.optJSONObject(item.id)?.let{row->
+                        FeedbackInbox.withProject(row.getString("text"),row.getString("repo"),captureRepo)
+                    }
+                    PendingReview(repo,item,queued=true,localCapture=captured)
+                }
+            }.onSuccess(::stage).onFailure{toast(it.message?:"无法读取本地点子，未上传")}
         }
         render={
             val repos=visibleRepos()
@@ -665,14 +643,14 @@ class MainActivity:Activity() {
             val reviewQueue=runCatching{outbox()}.getOrDefault(emptyList())
             val pendingIds=reviewQueue.map{it.repo to it.item.id}.toSet()
             val optimistic=reviewQueue.mapNotNull{entry->
-                val original=central.firstOrNull{it.id==entry.item.id}
+                val original=central.firstOrNull{it.id==entry.item.id}?:drafts.firstOrNull{it.second.id==entry.item.id}?.second
                 // Do not replace a newer remote lifecycle or assignment with an old pending action.
                 if(original==null||original.state!=entry.item.state||original.title!=entry.item.title)return@mapNotNull null
                 val card=entry.card().copy(targetRepo=original.targetRepo,unassigned=original.unassigned)
                 captureRepo to card
             }
             val optimisticIds=optimistic.map{it.second.id}.toSet()
-            val cards=(optimistic+drafts+additional.filterNot{it.second.id in optimisticIds}).distinctBy{it.second.id}.filter{matches(it.second)}
+            val cards=(optimistic+drafts.filterNot{it.second.id in optimisticIds}+additional.filterNot{it.second.id in optimisticIds}).distinctBy{it.second.id}.filter{matches(it.second)}
             uploadRunning=boardUploadGate.get()
             uploadBar.render(reviewQueue.size,uploadRunning,uploadFailed,alwaysDetails=true)
             uploadProgress.visibility=if(uploadRunning)View.VISIBLE else View.GONE
@@ -799,10 +777,10 @@ class MainActivity:Activity() {
                     captureOpen=!captureOpen;render()
                 }
                 actions.addView(add,LinearLayout.LayoutParams(0,dp(48),1f))
-                val eligible=rows.filter{(_,card)->card.id.startsWith("FB-")&&card.id !in localIds}
+                val eligible=rows.filter{(_,card)->card.id.startsWith("FB-")}
                 val keys=eligible.map{it.first to it.second.id}.toSet()
                 val all=keys.isNotEmpty()&&keys.none{it in excludedIdeas}
-                val selectAll=diaryTap(if(all)"取消全选" else "全选","选择当前筛选下所有已同步点子",13f){
+                val selectAll=diaryTap(if(all)"取消全选" else "全选","选择当前筛选下所有点子，包括本机草稿",13f){
                     if(all)excludedIdeas.addAll(keys) else excludedIdeas.removeAll(keys)
                     render()
                 }.apply{isEnabled=!busy&&keys.isNotEmpty()}
@@ -810,7 +788,7 @@ class MainActivity:Activity() {
                 val chosen=eligible.filter{(repo,card)->(repo to card.id) !in excludedIdeas}
                 val queue=diaryTap("批量开始 "+chosen.size,"批量授权入队，由 AI 逐条认领",13f){
                     AlertDialog.Builder(this).setTitle("加入未开始？")
-                        .setMessage("将 "+chosen.size+" 条加到「未开始」并立即同步 GitHub；不上传其他待传变更，也不会自动启动 AI。同步失败会保留在本机，可手动重试。")
+                        .setMessage("将 "+chosen.size+" 条一次上传到「未开始」；不上传其他待传变更，也不会自动启动 AI。同步失败会保留在本机，可手动重试。")
                         .setNegativeButton("取消",null).setPositiveButton("确认"){_,_->queueSelected(chosen)}.show()
                 }.apply{isEnabled=!busy&&!uploadRunning&&chosen.isNotEmpty();alpha=if(isEnabled)1f else .5f}
                 actions.addView(queue,LinearLayout.LayoutParams(0,dp(48),1f))
@@ -833,13 +811,13 @@ class MainActivity:Activity() {
                         setPadding(dp(10),dp(8),dp(10),dp(8));background=shape(colors.bg,10)
                     }
                     composer.addView(input,LinearLayout.LayoutParams(-1,-2))
-                    val save=diaryTap("保存并同步","保存点子并同步到 GitHub",14f){
+                    val save=diaryTap("保存本机","先存本机，批量开始时才上传",14f){
                         val typed=input.text.toString().trim()
                         if(typed.isBlank())input.error="先写一点内容" else runCatching{
                             val doc=FeedbackInbox.withProject(FeedbackInbox.add(FeedbackInbox.empty,typed,unassigned=target==null),target?:captureRepo,captureRepo)
                             val id=FeedbackInbox.rows(doc).single().getString("id")
                             savePending(pending().put(id,JSONObject().put("repo",captureRepo).put("text",doc)))
-                            captureOpen=false;captureText="";syncCapture(id)
+                            captureOpen=false;captureText="";note="点子已存本机，选中后点「批量开始」";render()
                         }.onFailure{input.error=it.message?:"无法保存"}
                     }.apply{isEnabled=!busy}
                     composer.addView(save,LinearLayout.LayoutParams(-1,dp(48)))
@@ -878,7 +856,10 @@ class MainActivity:Activity() {
                                 if(item.lane==BoardLane.IDEAS)requirementScreen(target,dashboardCache.get(target)?.overview,ideaId=item.id) else project(target)
                             }
                         if(item.id in localIds){
-                            dialog.setPositiveButton("重试同步"){_,_->syncCapture(item.id)}
+                            if(item.lane==BoardLane.IDEAS)dialog.setPositiveButton("开始这条"){_,_->
+                                AlertDialog.Builder(this@MainActivity).setTitle("上传到「未开始」？")
+                                    .setNegativeButton("取消",null).setPositiveButton("确认"){_,_->queueSelected(listOf(repo to item))}.show()
+                            }else dialog.setPositiveButton("重试批量上传"){_,_->uploadReviews(setOf(item.id))}
                         }else if(PendingReview.canEditBacklog(item)){
                              dialog.setPositiveButton("编辑补充说明"){_,_->editBacklog(item)}
                          }
@@ -939,7 +920,7 @@ class MainActivity:Activity() {
                     val check=CheckBox(this).apply{
                         minimumWidth=dp(48);minimumHeight=dp(48)
                         contentDescription="选择："+item.title+" · "+item.statusText
-                        isEnabled=!busy&&item.id !in localIds
+                        isEnabled=!busy&&!uploadRunning
                         isChecked=isEnabled&&key !in excludedIdeas
                         setOnCheckedChangeListener{_,checked->if(checked)excludedIdeas.remove(key) else excludedIdeas.add(key);render()}
                     }
