@@ -155,7 +155,7 @@ internal class KitAssetsView(
             activity.runOnUiThread{
                 if(activity.isDestroyed||!isAttachedToWindow)return@runOnUiThread
                 busy=false
-                result.onSuccess{if(it!=null){catalog=it;if(packPath!=null&&it.packs(it.assets).none{p->p.path==packPath})packPath=null}}
+                result.onSuccess{catalog=it;if(packPath!=null&&it.packs(it.assets).none{p->p.path==packPath})packPath=null}
                 result.onFailure{error=it.message?:"未知错误"}
                 render()
             }
