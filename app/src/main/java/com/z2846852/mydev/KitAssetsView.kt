@@ -38,6 +38,11 @@ internal class KitAssetsView(
     private var selectedOnly=false
     private var bySize=false
     private var index=0
+    private var packPath:String?=null
+    private var rootIndex=0
+    private var autoBatchKey=""
+    private val packBack=button("‹ 全部资源包"){packPath=null;index=rootIndex;render()}
+    private val packPageSize=4
     private var rendered:List<KitAsset> = emptyList()
     private var batchBusy=false
     private val cached=object:LruCache<String,Bitmap>(12*1024*1024){
@@ -93,6 +98,7 @@ internal class KitAssetsView(
                 else copy(picks.sorted().joinToString("\n"),"已复制选用清单路径")
             })
         }
+        addView(packBack)
         addView(resultStatus)
         addView(grid,LayoutParams(-1,-2))
         line().apply{
@@ -145,11 +151,11 @@ internal class KitAssetsView(
         if(busy)return
         busy=true;error="";render()
         executor.execute{
-            val result=runCatching{if(network)repository.refresh() else repository.cached()}
+            val result=runCatching{if(network)repository.refresh() else repository.cached()?:repository.refresh()}
             activity.runOnUiThread{
                 if(activity.isDestroyed||!isAttachedToWindow)return@runOnUiThread
                 busy=false
-                result.onSuccess{if(it!=null)catalog=it}
+                result.onSuccess{if(it!=null){catalog=it;if(packPath!=null&&it.packs(it.assets).none{p->p.path==packPath})packPath=null}}
                 result.onFailure{error=it.message?:"未知错误"}
                 render()
             }
@@ -167,13 +173,17 @@ internal class KitAssetsView(
             else->data.assets.size.toString()+" 项 · "+data.commit.take(8)+
                 (if(busy)" · 刷新中" else "")+(if(error.isEmpty())"" else " · 刷新失败，保留旧清单")
         }
-        val result=data?.filter(query,kind,selectedOnly,picks,bySize).orEmpty()
+        val all=data?.filter(query,kind,selectedOnly,picks,bySize).orEmpty()
+        packBack.visibility=if(packPath==null)GONE else VISIBLE
+        if(packPath==null){renderPacks(data,all);return}
+        thumbAction.text="加载本页缩略图"
+        val result=data?.packs(all)?.firstOrNull{it.path==packPath}?.assets.orEmpty()
         val pages=((result.size+pageSize-1)/pageSize).coerceAtLeast(1)
         index=index.coerceIn(0,pages-1)
         rendered=result.drop(index*pageSize).take(pageSize)
         val ready=rendered.count{cached[it.blob]!=null}
         resultStatus.text=if(data==null)"" else if(result.isEmpty())"没有匹配的资产" else
-            "找到 "+result.size+" 项 · 本页 "+ready+"/"+rendered.count{it.supportsPreview}+" 张缩略图"+(if(batchBusy)" · 加载中" else "")
+            (packPath?.substringAfterLast('/')?:"")+" · "+result.size+" 项 · 本页 "+ready+"/"+rendered.count{it.supportsPreview}+" 张缩略图"+(if(batchBusy)" · 加载中" else "")
         pager.text=if(result.isEmpty())"" else "${index+1} / $pages"
         prev.isEnabled=index>0;next.isEnabled=index+1<pages
         thumbAction.isEnabled=!batchBusy&&rendered.any{it.supportsPreview&&cached[it.blob]==null}
@@ -211,6 +221,43 @@ internal class KitAssetsView(
             }
             repeat(3-items.size){row.addView(Space(activity),LayoutParams(0,dp(128),1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})}
             grid.addView(row,LayoutParams(-1,-2))
+        }
+    }
+    private fun renderPacks(data:KitAssetCatalog?,items:List<KitAsset>){
+        val packs=data?.packs(items).orEmpty()
+        val pages=((packs.size+packPageSize-1)/packPageSize).coerceAtLeast(1)
+        index=index.coerceIn(0,pages-1)
+        val page=packs.drop(index*packPageSize).take(packPageSize)
+        rendered=page.flatMap{it.representative}.distinctBy{it.blob}
+        resultStatus.text=if(data==null)"" else "共 "+packs.size+" 个资源包 · "+items.size+" 项"+(if(batchBusy)" · 正在加载代表图" else "")
+        pager.text=if(packs.isEmpty())"" else "${index+1} / $pages"
+        prev.isEnabled=index>0;next.isEnabled=index+1<pages
+        thumbAction.text="重试本页代表图"
+        thumbAction.isEnabled=!batchBusy&&rendered.any{cached[it.blob]==null}
+        thumbAction.alpha=if(thumbAction.isEnabled)1f else .5f
+        grid.removeAllViews();grid.visibility=if(page.isEmpty())GONE else VISIBLE
+        for(pack in page){
+            val tile=LinearLayout(activity).apply{
+                orientation=VERTICAL;background=shape();setPadding(dp(8),dp(5),dp(8),dp(7))
+                isClickable=true;isFocusable=true;contentDescription=pack.title+"，"+pack.assets.size+" 项"
+                setOnClickListener{rootIndex=index;packPath=pack.path;index=0;render()}
+            }
+            tile.addView(label("▸ "+pack.title+" · "+pack.assets.size+" 项",18f))
+            tile.addView(label(pack.path,11f))
+            val samples=LinearLayout(activity).apply{orientation=HORIZONTAL}
+            for(a in pack.representative){
+                val pic=picture(58)
+                showPicture(pic,cached[a.blob],if(a.blob in failures)"预览失败" else "▧")
+                samples.addView(pic,LayoutParams(0,dp(58),1f).apply{setMargins(dp(3),0,dp(3),0)})
+            }
+            if(samples.childCount>0)tile.addView(samples,LayoutParams(-1,-2))
+            grid.addView(tile,LayoutParams(-1,-2).apply{setMargins(dp(3),dp(4),dp(3),dp(4))})
+        }
+        val key=rendered.joinToString(","){it.blob}
+        // Automatically fetch only the visible folders' representative images, never the whole tree.
+        if(!batchBusy&&key.isNotBlank()&&key!=autoBatchKey&&thumbAction.isEnabled){
+            autoBatchKey=key
+            post{if(isAttachedToWindow&&packPath==null&&key==rendered.joinToString(","){it.blob})loadPage()}
         }
     }
     private fun loadPage(){

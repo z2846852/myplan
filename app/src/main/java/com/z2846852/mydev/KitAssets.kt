@@ -24,6 +24,12 @@ internal data class KitAsset(val path:String,val blob:String,val bytes:Long,val 
     val supportsPreview get()=mime!=null&&bytes in 1L..(if(mime=="image/svg+xml")75_000L else MAX_PREVIEW.toLong())
     companion object { const val MAX_PREVIEW=1_500_000 }
 }
+internal data class KitAssetPack(val path:String,val assets:List<KitAsset>){
+    val title get()=path.substringAfterLast('/')
+    val representative get()=assets.filter{it.supportsPreview}
+        .sortedWith(compareBy<KitAsset>{it.mime!="image/svg+xml"}.thenBy{it.name}.thenBy{it.path})
+        .distinctBy{it.blob}.take(3)
+}
 internal data class KitAssetCatalog(val commit:String,val assets:List<KitAsset>){
     fun filter(query:String,kind:KitAssetKind?,onlySelected:Boolean,selection:Set<String>,sortBySize:Boolean):List<KitAsset>{
         val words=query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter{it.isNotEmpty()}
@@ -32,6 +38,18 @@ internal data class KitAssetCatalog(val commit:String,val assets:List<KitAsset>)
                 words.all{it in a.path.lowercase(Locale.ROOT)}
         }
         return if(sortBySize)result.sortedWith(compareByDescending<KitAsset>{it.bytes}.thenBy{it.path}) else result
+    }
+    fun packs(items:List<KitAsset>):List<KitAssetPack> = items.groupBy(::packPath)
+        .map{(path,assets)->KitAssetPack(path,assets)}
+        .sortedBy{it.path}
+
+    private fun packPath(asset:KitAsset):String{
+        val parts=asset.path.split('/')
+        return when{
+            parts.getOrNull(1)=="packs"&&parts.size>=4->parts.take(3).joinToString("/")
+            parts.getOrNull(1)=="launcher-icons"&&parts.size>=4->parts.take(3).joinToString("/")
+            else->parts.take(2).joinToString("/")
+        }
     }
     companion object {
         private val sha=Regex("[a-f0-9]{40}")
