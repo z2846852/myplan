@@ -10,6 +10,35 @@ internal enum class KitState(val symbol:String,val label:String){
     CURRENT("✓","最新"),OUTDATED("↑","可更新"),CONFLICT("!","冲突"),MANUAL("◇","人工审核"),UNKNOWN("?","未知")
 }
 internal data class KitGroup(val name:String,val state:KitState,val detail:String,val desiredBlobs:Map<String,String> = emptyMap())
+
+internal object KitGitColumn {
+    const val KEY="git"
+    val children=linkedMapOf("updater" to "更新","upload" to "上传","git-diff" to "Diff")
+    data class Status(val symbol:String,val label:String,val state:KitState?)
+    fun of(groups:List<KitGroup>,distributable:Set<String>):Status{
+        val states=groups.filter{it.name in children}
+        val conflict=states.any{it.state==KitState.CONFLICT}
+        val ready=states.any{it.state==KitState.OUTDATED&&it.name in distributable}
+        val manual=states.any{it.state==KitState.MANUAL||(it.state==KitState.OUTDATED&&it.name !in distributable)}
+        val unknown=states.any{it.state==KitState.UNKNOWN}
+        val prefix=listOfNotNull(if(conflict)"冲突" else null,if(ready)"可分发" else null,if(manual)"需审核" else null,if(unknown)"未知" else null)
+        return when{
+            ready&&conflict->Status("! ↑",prefix.joinToString("、"),KitState.CONFLICT)
+            conflict->Status("!",prefix.joinToString("、"),KitState.CONFLICT)
+            ready->Status("↑",prefix.joinToString("、"),KitState.OUTDATED)
+            manual->Status("◇",prefix.joinToString("、"),KitState.MANUAL)
+            unknown->Status("?",prefix.joinToString("、"),KitState.UNKNOWN)
+            states.isNotEmpty()->Status("✓","已接入子项一致",KitState.CURRENT)
+            else->Status("—","未接入／未登记",null)
+        }
+    }
+    fun details(groups:List<KitGroup>,distributable:Set<String>):String=
+        children.entries.joinToString("\n\n"){(key,title)->
+            val g=groups.firstOrNull{it.name==key}
+            val summary=of(listOfNotNull(g),distributable)
+            title+" · "+summary.symbol+" "+summary.label+(g?.detail?.takeIf{it.isNotBlank()}?.let{"\n"+it}?:"")
+        }
+}
 internal data class KitRepo(val repo:String,val groups:List<KitGroup>)
 internal data class KitSnapshot(val sha:String,val rows:List<KitRepo>){
     fun visible(excluded:Set<String>):KitSnapshot {

@@ -16,7 +16,7 @@ import java.util.concurrent.Future
 
 internal object KitAutoPolicy {
     const val OWNER="z2846852"
-    val core=setOf("updater","calendar","storage","upload","requirements")
+    val core=setOf("updater","calendar","storage","upload","requirements","git-diff")
     data class Targets(val automatic:Map<String,Set<String>>,val blocked:List<String>)
     fun targets(snapshot:KitSnapshot,allowed:JSONObject):Targets{
         val targets=linkedMapOf<String,Set<String>>()

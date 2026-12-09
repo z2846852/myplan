@@ -130,7 +130,7 @@ internal class GitHistoryViewer(private val activity:Activity,private val token:
         val cache=object:LinkedHashMap<Int,String>(4,0.75f,true){
             override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Int,String>?)=size>2
         }
-        fun display(html:String){web.loadDataWithBaseURL(null,html,"text/html","UTF-8",null);web.scrollTo(0,0)}
+        fun display(html:String){web.loadDataWithBaseURL("https://diff.invalid/",html,"text/html","UTF-8","https://diff.invalid/");web.scrollTo(0,0)}
         fun message(s:String)= "<html><meta charset='utf-8'><body style='background:#141619;color:#ddd;padding:12px;overflow-wrap:anywhere'>"+GitSideDiff.escape(s)+"</body></html>"
         fun select(i:Int){
             if(i !in detail.files.indices)return

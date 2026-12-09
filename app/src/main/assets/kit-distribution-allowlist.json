@@ -89,6 +89,15 @@
             "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/RecentGitHistory.kt"
           }
         ]
+      },
+      "git-diff": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt",
+            "destination": "vendor/mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt"
+          }
+        ]
       }
     }
   },
@@ -211,6 +220,15 @@
             "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
             "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
             "reviewedBlob": "b8d16862f22a46fdb1763a4ed2172a042afeb70f"
+          }
+        ]
+      },
+      "git-diff": {
+        "legacyLock": null,
+        "files": [
+          {
+            "source": "mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt",
+            "destination": "vendor/mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt"
           }
         ]
       }

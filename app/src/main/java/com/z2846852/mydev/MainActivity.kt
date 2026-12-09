@@ -1061,7 +1061,7 @@ class MainActivity:Activity() {
                             else->key
                         }
                         val labels=mapOf("updater" to "更新","calendar" to "日历","requirements" to "需求",
-                            "storage" to "本地存储","upload" to "上传","feature-usage" to "用量")
+                            "storage" to "本地存储","upload" to "Git 上传","git-diff" to "Git Diff","feature-usage" to "用量")
                         name+"："+groups.joinToString("、"){labels[it]?:it}
                     }
                     AlertDialog.Builder(this).setTitle("一键分发 ${distributable.values.sumOf{it.size}} 项")
@@ -1139,11 +1139,11 @@ class MainActivity:Activity() {
                         "缓存 "+checked+(if(kitLoading)" · 正在刷新" else "")+(error?.let{" · 刷新失败："+it}?:"")
                     val legend=label(panel,"源码：✓ 一致   ↑ 可分发   ! 未登记改动/缺失   ◇ 需审核/专用   ? 未知   — 未登记",11f)
                     legend.setTextColor(colors.muted)
-                    val titles=linkedMapOf("updater" to "更新","calendar" to "日历","requirements" to "需求",
-                        "storage" to "存储","upload" to "上传","feature-usage" to "用量")
-                    val keys=(titles.keys+groups.map{it.name}).distinct()
+                    val titles=linkedMapOf(KitGitColumn.KEY to "Git","calendar" to "日历","requirements" to "需求",
+                        "storage" to "存储","feature-usage" to "用量")
+                    val keys=(titles.keys+groups.map{it.name}.filterNot{it in KitGitColumn.children}).distinct()
                     val columns=keys.map{titles[it]?:it}
-                    fun addRow(rawName:String,values:List<KitGroup?>,repo:String?){
+                    fun addRow(rawName:String,values:List<KitGroup>,repo:String?){
                         val name=when(rawName){
                             "dual-sub-replay"->"Replay"
                             "myplan"->"My Plan"
@@ -1155,10 +1155,12 @@ class MainActivity:Activity() {
                         val nameView=diaryText(name,13f,colors.text,repo==null)
                         row.addView(nameView,LinearLayout.LayoutParams(0,dp(42),2.2f))
                         for(i in keys.indices){
-                            val group=values.getOrNull(i)
+                            val group=values.firstOrNull{it.name==keys[i]}
+                            val allowed=repo?.let{distribution[it]}.orEmpty()
+                            val git=if(repo!=null&&keys[i]==KitGitColumn.KEY)KitGitColumn.of(values,allowed) else null
                             val needsReview=repo!=null&&group?.state==KitState.OUTDATED&&keys[i] !in distribution[repo].orEmpty()
-                            val text=if(repo==null)columns[i] else if(needsReview)"◇" else group?.state?.symbol?:"—"
-                            val tint=if(repo==null)colors.muted else if(needsReview)colors.blue else when(group?.state){
+                            val text=if(repo==null)columns[i] else git?.symbol?:if(needsReview)"◇" else group?.state?.symbol?:"—"
+                            val tint=if(repo==null)colors.muted else if(needsReview)colors.blue else when(git?.state?:group?.state){
                                 KitState.CURRENT->colors.green;KitState.OUTDATED->colors.amber
                                 KitState.CONFLICT->colors.red;KitState.MANUAL->colors.blue;else->colors.muted
                             }
@@ -1167,6 +1169,7 @@ class MainActivity:Activity() {
                             if(repo!=null)cell.setOnClickListener{
                                 AlertDialog.Builder(this).setTitle(name+" · "+columns[i])
                                     .setMessage(when{
+                                        git!=null->KitGitColumn.details(values,allowed)
                                         group==null->"该组件未登记；不代表未使用。"
                                         needsReview->
                                             "有新版，但还未审核或不在分发范围。\n\n"+group.detail
@@ -1174,7 +1177,7 @@ class MainActivity:Activity() {
                                     })
                                     .setPositiveButton("关闭",null).show()
                             }
-                            cell.contentDescription=name+" "+columns[i]+" "+(if(needsReview)"需审核" else group?.state?.label?:"未登记")
+                            cell.contentDescription=name+" "+columns[i]+" "+(git?.label?:if(needsReview)"需审核" else group?.state?.label?:"未登记")
                         }
                         if(repo!=null)nameView.apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setOnClickListener{link("https://github.com/"+repo)}}
                         panel.addView(row)
@@ -1186,8 +1189,8 @@ class MainActivity:Activity() {
                     val registered=snapshot.rows.map{it.repo.lowercase(java.util.Locale.ROOT)}.toSet()
                     val others=withActiveThink(account,dashboardCache.repos(account).orEmpty()).map{it.name}
                         .filter{it.lowercase(java.util.Locale.ROOT) !in registered&&it.lowercase(java.util.Locale.ROOT) !in bulkExcluded(account)}
-                    snapshot.rows.forEach{r->addRow(r.repo.substringAfter('/'),keys.map{k->r.groups.firstOrNull{it.name==k}},r.repo)}
-                    others.distinct().sorted().forEach{r->addRow(r.substringAfter('/'),keys.map{null},r)}
+                    snapshot.rows.forEach{r->addRow(r.repo.substringAfter('/'),r.groups,r.repo)}
+                    others.distinct().sorted().forEach{r->addRow(r.substringAfter('/'),emptyList(),r)}
                     label(panel,"自动分发仅覆盖已登记的基础组件；冲突、专用实现和隐藏仓库不会被覆盖。",12f)
         }
         kitObserver=::render

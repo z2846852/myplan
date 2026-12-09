@@ -1,5 +1,7 @@
 package com.z2846852.mydev
 
+import com.z2846852.mykit.GitDiffView
+
 import com.github.difflib.DiffUtils
 import com.github.difflib.algorithm.myers.MeyersDiffWithLinearSpace
 
@@ -44,32 +46,9 @@ internal object GitSideDiff {
         same(a.size,b.size)
         return out
     }
-    fun escape(s:String)=buildString{
-        for(c in s)when(c){'&'->append("&amp;");'<'->append("&lt;");'>'->append("&gt;");'"'->append("&quot;");'\''->append("&#39;");else->append(c)}
-    }
-    fun html(name:String,before:String,after:String):String=buildString{
-        append("""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,user-scalable=yes">
-<style>html,body{margin:0;background:#141619;color:#d4d7db;font-family:monospace;font-size:12px}
-header{padding:7px;overflow-wrap:anywhere;color:#a6aab0;font:12px sans-serif}
-.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.cell{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;min-width:0;padding:2px 3px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;line-height:1.55}
-.cell:first-child{border-right:1px solid #444} .num{color:#969ba3;padding-right:6px;min-width:2ch;user-select:none;text-align:right}
-.old{background:#50282c;color:#ffd2d2}.new{background:#214932;color:#c5f5cf}.gap{background:#23262a}
-</style></head><body><header>""")
-        append(escape(name));append("</header><div class='row'><div class='cell'>修改前</div><div class='cell'>修改后</div></div>")
-        for(r in align(before,after)){
-            append("<div class='row'>")
-            fun cell(n:Int?,s:String?,changedClass:String){
-                val cls=if(n==null)" gap" else if(r.changed)" "+changedClass else ""
-                append("<div class='cell").append(cls).append("'><span class='num'>")
-                append(n?.toString().orEmpty()).append("</span><span>")
-                append(escape(s.orEmpty())).append("</span></div>")
-            }
-            cell(r.oldNo,r.old,"old");cell(r.newNo,r.new,"new")
-            append("</div>")
-        }
-        append("</body></html>")
-    }
+    fun escape(s:String)=GitDiffView.escape(s)
+    fun html(name:String,before:String,after:String):String=
+        GitDiffView.html(name,align(before,after).map{r->GitDiffView.Line(r.oldNo,r.old,r.newNo,r.new,r.changed)})
 }
 
 /** Lanes follow real parent SHAs, not invented branch names. */

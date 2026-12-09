@@ -106,6 +106,11 @@
       "sha": "b8d16862f22a46fdb1763a4ed2172a042afeb70f",
       "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
       "commit": "2fe6911b76c6f282a3f7711204e998f9f05bc418"
+    },
+    "vendor/mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt": {
+      "source": "mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt",
+      "sha": "80d40b387f8f9fdcecc377edd453ee305dec7005",
+      "commit": "70d84c23690b19424f07f195100d87902af7a39a"
     }
   }
 }
