@@ -18,7 +18,8 @@ import java.util.concurrent.Executor
 internal object KitReviewFormat {
     const val SUGGESTIONS="data/mydev/kit/suggestions.json"
     const val REVIEWS="data/mydev/kit/reviews.json"
-    data class Idea(val id:String,val revision:Int,val title:String,val summary:String,val test:String,val evidence:String){
+    data class Idea(val id:String,val revision:Int,val title:String,val summary:String,val test:String,val evidence:String,
+        val targets:String="",val plan:String=""){
         val key get()="$id@$revision"
     }
     fun ideas(text:String):List<Idea>{
@@ -32,7 +33,7 @@ internal object KitReviewFormat {
             require(id.matches(Regex("[a-z0-9-]{1,64}"))&&revision>0){"建议编号无效"}
             val evidence=r.getString("evidence")
             require(evidence.startsWith("https://github.com/z2846852/")){"建议证据链接无效"}
-            Idea(id,revision,r.getString("title").take(100),r.getString("summary").take(900),r.getString("test").take(550),evidence)
+            Idea(id,revision,r.getString("title").take(100),r.getString("summary").take(900),r.getString("test").take(550),evidence,r.optString("targets").take(420),r.optString("plan").take(1800))
         }
         require(out.distinctBy{it.id}.size==out.size){"建议编号重复"}
         return out
@@ -151,14 +152,30 @@ internal class KitReviewPanel(context:Context,token:String,private val prefs:Sha
         for(idea in document.ideas){
             val check=CheckBox(context).apply{text=idea.title;isEnabled=!busy
                 isChecked=draft[idea.key]?:document.saved.optJSONObject(idea.key)?.optBoolean("selected")?:false}
+            val recorded=document.saved.optJSONObject(idea.key)
             val heading=TextView(context).apply{
-                val decision=if(document.saved.optJSONObject(idea.key)?.optBoolean("selected")==true)"已勾选" else if(document.saved.has(idea.key))"已取消勾选" else "未审核"
-                text="v"+idea.revision+" · "+decision+"\n"+idea.summary+"\n建议用例："+idea.test
+                val decision=when{
+                    draft[idea.key]==true->"已勾选 · 待上传"
+                    draft[idea.key]==false->"取消勾选 · 待上传"
+                    recorded?.optBoolean("selected")==true->"已上传 · 同意复用"
+                    recorded!=null->"已上传 · 取消勾选"
+                    else->"未审核"
+                }
+                val at=recorded?.optString("updated_at").orEmpty()
+                text=buildString{
+                    append("v").append(idea.revision).append(" · ").append(decision)
+                    if(at.isNotBlank())append("\n上次确认：").append(at)
+                    append("\n\n为什么值得复用\n").append(idea.summary)
+                    append("\n\n适用应用\n").append(idea.targets.ifBlank{"尚未注明"})
+                    append("\n\n怎么改\n").append(idea.plan.ifBlank{"尚未补充具体方案"})
+                    append("\n\n怎么验\n").append(idea.test)
+                }
+                setPadding(12,0,12,12)
             }
             check.setOnCheckedChangeListener{_,yes->
                 val existing=document.saved.optJSONObject(idea.key)?.optBoolean("selected")?:false
                 if(yes==existing)draft.remove(idea.key) else draft[idea.key]=yes
-                persist();status.text="已保留 "+draft.size+" 项未上传勾选";save.isEnabled=draft.isNotEmpty();reset.isEnabled=draft.isNotEmpty()
+                persist();render(if(draft.isEmpty())"没有待上传改动" else "勾选已保存在本机")
             }
             rows.addView(check);rows.addView(heading)
             rows.addView(Button(context).apply{text="查看原实现";setOnClickListener{open(idea.evidence)}})
@@ -182,7 +199,12 @@ internal class KitReviewPanel(context:Context,token:String,private val prefs:Sha
                 out.fold({ data->
                     loaded=data
                     if(writing){offered.forEach{(k,v)->if(draft[k]==v)draft.remove(k)};persist()}
-                    if(isAttachedToWindow)render(if(writing)"已上传审核 · 不触发合并" else "共 "+data.ideas.size+" 条建议")
+                    if(isAttachedToWindow){
+                        val verified=data.ideas.count{idea->data.saved.has(idea.key)}
+                        val note=if(writing)"已从 GitHub 核对 "+offered.size+" 项 · 不触发合并"
+                            else "共 "+data.ideas.size+" 条建议 · 已上传审核 "+verified+" 项"
+                        render(note)
+                    }
                 },{e->if(isAttachedToWindow)render((e.message?:"读取失败").take(140))})
             }
         }
