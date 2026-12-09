@@ -74,7 +74,7 @@ class MainActivity:Activity() {
     private var kitProgressObserver:(()->Unit)?=null
     private val kitSyncExecutor=Executors.newSingleThreadExecutor()
     private val assetExecutor=Executors.newSingleThreadExecutor()
-    private var kitAssetsOpen=false
+    private var kitSection=0
     private var kitSyncBusy=false
     private var kitSyncMessage=""
     private var kitSyncLink=KitWorkflow.PAGE
@@ -260,7 +260,7 @@ class MainActivity:Activity() {
         val header=LinearLayout(this).apply{
             gravity=Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(4),dp(2),0)
         }
-        val title=diaryText(when(n){6->"需求看板";7->if(archiveCompleted)"已完成" else "GitHub 历史";8->"Kit";else->"myplan"},19f,colors.text,true).apply{
+        val title=diaryText(when(n){6->"需求看板";7->if(archiveCompleted)"已完成" else "GitHub 历史";8->"Kit";9->"用量";else->"myplan"},19f,colors.text,true).apply{
             gravity=Gravity.CENTER_VERTICAL;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
         }
         header.addView(title,LinearLayout.LayoutParams(0,dp(48),1f))
@@ -280,7 +280,7 @@ class MainActivity:Activity() {
         body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,0,0,dp(4))}
         scroll.addView(body);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val tabs=LinearLayout(this).apply{background=shape(colors.panel,12,colors.line)}
-        listOf(1 to "仓库",8 to "Kit",6 to "需求").forEach{(target,name)->
+        listOf(1 to "仓库",8 to "Kit",9 to "用量",6 to "需求").forEach{(target,name)->
             val activeTab=n==target||(n==7&&target==6)
             val tab=diaryTap(name,name,14f,if(activeTab)colors.blue else colors.muted){if(screen!=target||dashboardChrome?.visibility==View.GONE){if(screen!=target){when(target){6->PlanUsage.record(this,PlanUsage.Event.BOARD);8->PlanUsage.record(this,PlanUsage.Event.KIT)}};if(target==6&&screen!=6){boardLane=null;boardHistory=false};show(target)}}
             tab.isSelected=activeTab
@@ -288,7 +288,7 @@ class MainActivity:Activity() {
             tabs.addView(tab,LinearLayout.LayoutParams(0,dp(48),1f))
         }
         root.addView(tabs)
-        setContentView(root);root.requestApplyInsets();when(n){6->board();7->historyScreen();8->kitScreen();else->dev()}
+        setContentView(root);root.requestApplyInsets();when(n){6->board();7->historyScreen();8->kitScreen();9->body.addView(PlanUsage.panel(this,token));else->dev()}
     }
     @Suppress("DEPRECATION")
     override fun onBackPressed(){
@@ -296,8 +296,8 @@ class MainActivity:Activity() {
             dashboardChrome?.visibility==View.GONE->show(screen)
             screen==7->show(6)
             screen==6&&(boardLane!=null||boardHistory)->{boardLane=null;boardHistory=false;show(6)}
-            screen==8&&kitAssetsOpen->{kitAssetsOpen=false;kitScreen()}
-            screen==6||screen==8->show(1)
+            screen==8&&kitSection!=0->{kitSection=0;kitScreen()}
+            screen==6||screen==8||screen==9->show(1)
             else->super.onBackPressed()
         }
     }
@@ -1001,15 +1001,20 @@ class MainActivity:Activity() {
             gravity=Gravity.CENTER_VERTICAL
             background=shape(colors.panel,11,colors.line)
         }
-        listOf(false to "依赖状态",true to "资产库").forEach{(assets,name)->
-            val selected=kitAssetsOpen==assets
+        listOf(0 to "依赖状态",1 to "资产库",2 to "AI 建议合并").forEach{(section,name)->
+            val selected=kitSection==section
             sections.addView(diaryTap(name,name,14f,if(selected)colors.blue else colors.muted){
-                if(kitAssetsOpen!=assets){kitAssetsOpen=assets;kitScreen()}
+                if(kitSection!=section){kitSection=section;kitScreen()}
             }.apply{isSelected=selected;if(selected)background=shape(colors.selected,9)},
                 LinearLayout.LayoutParams(0,dp(44),1f))
         }
         dashboardChrome?.addView(sections,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})
-        if(kitAssetsOpen){
+        if(kitSection==2){
+            body.addView(KitReviewPanel(this,token,prefs,
+                "kit-review/"+owner.lowercase(java.util.Locale.ROOT),assetExecutor,{ action->runOnUiThread{action()} },::link))
+            return
+        }
+        if(kitSection==1){
             body.addView(KitAssetsView(this,KitAssetRepository(applicationContext,owner,token),prefs,
                 "kit-asset-picks/"+owner.lowercase(java.util.Locale.ROOT),assetExecutor,::link),
                 LinearLayout.LayoutParams(-1,-2))
@@ -1246,7 +1251,7 @@ class MainActivity:Activity() {
             .setPositiveButton("保存",null).setNegativeButton("关闭",null).create()
         button(panel,"检查并更新"){dialog.dismiss();updater.menu()}
         button(panel,"仓库巡检与通知"){dialog.dismiss();PlanUsage.record(this,PlanUsage.Event.WATCH);showWatch()}
-        button(panel,"功能使用统计"){dialog.dismiss();PlanUsage.show(this,token)}
+        button(panel,"功能使用统计"){dialog.dismiss();show(9)}
         val exclusionButton=button(panel,"隐藏仓库（${bulkExcluded(owner).size}）"){}
         exclusionButton.setOnClickListener{bulkExclusionSettings(owner){exclusionButton.text="隐藏仓库（${bulkExcluded(owner).size}）"}}
         button(panel,"导入 Soul 开发配置与草稿"){dialog.dismiss();importMigration()}

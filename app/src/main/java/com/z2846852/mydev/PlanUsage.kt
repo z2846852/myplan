@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.content.Context
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import com.z2846852.mykit.FeatureUsage
 import com.z2846852.mykit.FeatureUsageHost
@@ -61,7 +60,7 @@ internal object PlanUsage {
         val failures: Set<FeatureUsageSync.App>
     )
 
-    fun show(activity: Activity, token: String) {
+    fun panel(activity: Activity, token: String): LinearLayout {
         val usage = host(activity)
         val app = activity.applicationContext
         fun dp(n: Int) = (n * activity.resources.displayMetrics.density).toInt()
@@ -77,12 +76,9 @@ internal object PlanUsage {
         val sync = Button(activity).apply { isEnabled = false }
         val erase = Button(activity).apply { text = "清除本机统计"; isEnabled = false }
         val chart = FourQuadrantCalendar(activity)
-        val scroll = ScrollView(activity).apply { addView(panel) }
         listOf(mode, status).forEach { panel.addView(it) }
         panel.addView(chart, LinearLayout.LayoutParams(-1, dp(225)))
         listOf(details, toggle, cloud, sync, erase).forEach { panel.addView(it) }
-        val dialog = AlertDialog.Builder(activity).setTitle("功能使用统计")
-            .setView(scroll).setNegativeButton("关闭", null).create()
 
         var selected = LocalDate.now()
         var localMode = false
@@ -172,7 +168,7 @@ internal object PlanUsage {
             renderCalendar(values, apps.mapIndexed { i, target -> target.label to shades[i] })
         }
 
-        fun alive(serial: Int) = !activity.isDestroyed && dialog.isShowing && generation == serial
+        fun alive(serial: Int) = !activity.isDestroyed && panel.isAttachedToWindow && generation == serial
 
         fun localRequest(request: (((Result<FeatureUsageHost.State>) -> Unit)) -> Unit) {
             val serial = ++generation
@@ -270,12 +266,15 @@ internal object PlanUsage {
                     localRequest(usage::clearLocal)
                 }.show()
         }
-        dialog.setOnDismissListener {
-            chart.onDaySelected = null
-            panel.removeView(chart)
-            chart.destroy()
-        }
-        dialog.show()
-        switchMode(false)
+        panel.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) { switchMode(false) }
+            override fun onViewDetachedFromWindow(v: android.view.View) {
+                generation++
+                chart.onDaySelected = null
+                chart.destroy()
+                v.removeOnAttachStateChangeListener(this)
+            }
+        })
+        return panel
     }
 }
