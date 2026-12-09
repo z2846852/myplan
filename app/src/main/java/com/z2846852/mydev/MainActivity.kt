@@ -46,10 +46,42 @@ class MainActivity:Activity() {
         autoTask?.let{autoHandler.removeCallbacks(it)}
         autoTask=null;uploadDelay.cancel()
     }
-    private val boardUploadGate=java.util.concurrent.atomic.AtomicBoolean(false)
+    private val boardUploadGate=PlanUploadGate()
     private var boardUploadPhase=""
     private var boardUploadStep=0
     private var boardUploadObserver:(()->Unit)?=null
+    private var editorUploadBar:ProgressBar?=null
+    private var editorUploadMessage:TextView?=null
+    private fun showEditorUpload(parent:LinearLayout){
+        editorUploadMessage=label(parent,"",12f)
+        editorUploadBar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=4}
+        parent.addView(editorUploadBar,LinearLayout.LayoutParams(-1,dp(5)))
+        renderEditorUpload()
+    }
+    private fun renderEditorUpload(){
+        val running=boardUploadGate.get()
+        editorUploadBar?.apply{visibility=if(running)View.VISIBLE else View.GONE;progress=boardUploadStep}
+        editorUploadMessage?.apply{visibility=if(running)View.VISIBLE else View.GONE;text=boardUploadPhase}
+    }
+    private fun beginGitUpload():Boolean{
+        if(!boardUploadGate.acquire()){toast("已有 Git 上传进行中");return false}
+        boardUploadStep=1;boardUploadPhase=PlanUploadStage.message(1)
+        renderEditorUpload()
+        return true
+    }
+    private fun gitUploadPhase(step:Int){
+        runOnUiThread{
+            if(boardUploadGate.get()&&step>=boardUploadStep){
+                boardUploadStep=step;boardUploadPhase=PlanUploadStage.message(step)
+                renderEditorUpload();boardUploadObserver?.invoke()
+            }
+        }
+    }
+    private fun endGitUpload(){
+        boardUploadGate.finish();boardUploadStep=0;boardUploadPhase=""
+        renderEditorUpload()
+        boardUploadObserver?.invoke()
+    }
     private fun logBoardUpload(message:String){
         val key="board-upload-log/"+owner.lowercase(java.util.Locale.ROOT)
         val old=runCatching{JSONArray(prefs.getString(key,"[]")?:"[]")}.getOrElse{JSONArray()}
@@ -246,7 +278,7 @@ class MainActivity:Activity() {
         for(i in 0 until c.childCount)(c.getChildAt(i) as? TextView)?.setTextIsSelectable(false)
     }
     private fun show(n:Int){
-        screen=n;generation++;kitObserver=null;kitProgressObserver=null;boardUploadObserver=null;boardRefreshObserver=null
+        screen=n;generation++;kitObserver=null;kitProgressObserver=null;boardUploadObserver=null;boardRefreshObserver=null;editorUploadBar=null;editorUploadMessage=null
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(colors.bg)}
         root.setOnApplyWindowInsetsListener{v,insets->
             if(Build.VERSION.SDK_INT>=30){
@@ -398,15 +430,19 @@ class MainActivity:Activity() {
             val repo=captureRepo
             val captured=FeedbackInbox.withProject(row.getString("text"),row.getString("repo"),captureRepo)
             if(credential.isBlank()){note="点子已存本机；配置 PAT 后可重试";render();return}
+            if(!beginGitUpload())return
             busy=true;refresh.isEnabled=false;note="点子已存本机，正在同步…";render()
             dashboardBulk.execute{
                 val result=runCatching{
                     val source=Source(applicationContext,credential)
                     val remote=source.feedbackDocument(repo,"main")
-                    if(FeedbackInbox.rows(remote.text).any{it.getString("id")==id})remote
-                    else source.syncFeedback(repo,RequirementDraft(remote.branch,remote.sha,FeedbackInbox.empty,captured))
+                    gitUploadPhase(2)
+                    if(FeedbackInbox.rows(remote.text).any{it.getString("id")==id}){gitUploadPhase(4);remote}
+                    else source.syncFeedback(repo,RequirementDraft(remote.branch,remote.sha,FeedbackInbox.empty,captured),knownRemote=remote,phase=::gitUploadPhase)
                 }
                 runOnUiThread{
+                    endGitUpload()
+                    if(g!=generation)boardUploadObserver?.invoke()
                     if(account==owner&&credential==token){
                         result.onSuccess{remote->
                             runCatching{
@@ -425,15 +461,19 @@ class MainActivity:Activity() {
         }
         fun assign(repo:String,item:BoardCard,target:String){
             if(busy||boardUploadGate.get()||credential.isBlank())return
+            if(!beginGitUpload())return
             busy=true;refresh.isEnabled=false;note="正在保存项目归属…";render()
             dashboardBulk.execute{
                 val result=runCatching{
                     val source=Source(applicationContext,credential)
                     val remote=source.feedbackDocument(repo)
+                    gitUploadPhase(2)
                     val edited=FeedbackInbox.assignProject(remote.text,item,target)
-                    source.syncFeedback(repo,RequirementDraft(remote.branch,remote.sha,remote.text,edited))
+                    source.syncFeedback(repo,RequirementDraft(remote.branch,remote.sha,remote.text,edited),knownRemote=remote,phase=::gitUploadPhase)
                 }
                 runOnUiThread{
+                    endGitUpload()
+                    if(g!=generation)boardUploadObserver?.invoke()
                     if(g==generation&&!isDestroyed){
                         result.onSuccess{remote->
                             val cards=RequirementBoard.feedback(remote.text)
@@ -488,13 +528,10 @@ class MainActivity:Activity() {
                 note="未上传：请配置 GitHub PAT，待上传记录仍在本机"
                 if(g==generation){render();toast(note)};return
             }
-            if(!boardUploadGate.compareAndSet(false,true))return
+            if(!beginGitUpload())return
             if(onlyIds==null)cancelAutoUpload()
             uploadRunning=true;uploadFailed=false;boardUploadStep=1;boardUploadPhase="1/4 读取远端";note=boardUploadPhase;logBoardUpload("开始上传 "+snapshot.size+" 条")
             if(g==generation)render() else boardUploadObserver?.invoke()
-            fun phase(step:Int,value:String){
-                runOnUiThread{boardUploadPhase="$step/4 "+value;boardUploadStep=step;boardUploadObserver?.invoke()}
-            }
             dashboardBulk.execute{
                 val source=Source(applicationContext,credential)
                 val sent=mutableListOf<PendingReview>()
@@ -503,11 +540,11 @@ class MainActivity:Activity() {
                 snapshot.groupBy{it.repo}.forEach{(repo,items)->
                     runCatching{
                         val remote=source.feedbackDocument(repo,"main")
-                        phase(2,"合并本地变更")
+                        gitUploadPhase(2)
                         val edited=items.fold(remote.text){body,item->item.apply(body)}
-                        phase(3,"提交 GitHub")
+                        gitUploadPhase(3)
                         val receipt=source.syncFeedback(repo,RequirementDraft(remote.branch,remote.sha,remote.text,edited),knownRemote=remote)
-                        phase(4,"核对回执")
+                        gitUploadPhase(4)
                         receipt
                     }.onSuccess{results[repo]=it;sent+=items}
                         .onFailure{errors+=repo.substringAfter('/')+"："+(it.message?:"上传失败")}
@@ -521,8 +558,7 @@ class MainActivity:Activity() {
                         }
                         saveOutbox(outbox().filterNot{it in sent})
                     }.onFailure{errors+="本机回执保存失败，下次可重试"}
-                    boardUploadGate.set(false)
-                    boardUploadPhase=""
+                    endGitUpload()
                     val outcome="已确认 "+sent.size+" 条"+if(errors.isEmpty())"" else "；"+errors.joinToString("；")
                     if(account==owner&&credential==token)logBoardUpload(outcome)
                     if(g==generation&&!isDestroyed){
@@ -1011,7 +1047,8 @@ class MainActivity:Activity() {
         dashboardChrome?.addView(sections,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})
         if(kitSection==2){
             body.addView(KitReviewPanel(this,token,prefs,
-                "kit-review/"+owner.lowercase(java.util.Locale.ROOT),assetExecutor,{ action->runOnUiThread{action()} },::link))
+                "kit-review/"+owner.lowercase(java.util.Locale.ROOT),assetExecutor,{ action->runOnUiThread{action()} },::link,
+                ::beginGitUpload,::gitUploadPhase,::endGitUpload))
             return
         }
         if(kitSection==1){
@@ -1762,6 +1799,7 @@ class MainActivity:Activity() {
         }
         small(header,"返回"){requirementScreen(repo,null)}
         label(body,repo.substringAfter('/')+" · 需求表",19f)
+        showEditorUpload(body)
         val status=label(body,"读取中…",12f)
         val toolbar=LinearLayout(this);body.addView(toolbar)
         val rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};body.addView(rows)
@@ -1820,15 +1858,29 @@ class MainActivity:Activity() {
             val msg=diff.ifEmpty{listOf("Markdown 结构或退役 ID 发生变化")}.joinToString("\n\n")
             val dialog=AlertDialog.Builder(this).setTitle(if(upload)"确认上传到 "+d.branch else "本地变更").setMessage(msg).setNegativeButton("关闭",null)
             if(upload)dialog.setPositiveButton("上传"){_,_->
-                if(busy)return@setPositiveButton
+                if(busy||!beginGitUpload())return@setPositiveButton
                 busy=true;note="上传中…";render()
-                work("上传正式需求表…",{s->runCatching{s.uploadRequirementDocument(repo,d)}}){result->
-                    busy=false
-                    result.onSuccess{sha->
-                        note="上传成功 · "+sha.take(8)
-                        // Clear only after fresh GET confirms the written content; navigation/failure keeps draft.
-                        refresh()
-                    }.onFailure{note="上传未确认："+(it.message?:"未知错误")+"；草稿保留";render()}
+                val g=generation;val credential=token
+                executor.execute{
+                    val result=runCatching{
+                        val source=Source(applicationContext,credential)
+                        source.uploadRequirementDocument(repo,d,::gitUploadPhase)
+                        val verified=source.requirementDocument(repo)
+                        check(verified.branch==d.branch&&verified.text==d.edited){"未读取到已提交的版本"}
+                        verified
+                    }
+                    runOnUiThread{
+                        endGitUpload()
+                        if(g!=generation||isDestroyed){boardUploadObserver?.invoke();return@runOnUiThread}
+                        busy=false
+                        result.mapCatching{doc->
+                            persist(RequirementDraft(doc.branch,doc.sha,doc.text,doc.text))
+                            remote=doc
+                            doc
+                        }.onSuccess{note="上传并核对成功 · "+it.sha.take(8)}
+                            .onFailure{note="上传未确认："+(it.message?:"未知错误")+"；草稿保留"}
+                        render()
+                    }
                 }
             }
             dialog.show()
@@ -1913,6 +1965,7 @@ class MainActivity:Activity() {
             controls.addView(this,LinearLayout.LayoutParams(0,dp(38),1f).apply{marginEnd=dp(4)})
         }
         val status=label(parent,"",12f)
+        showEditorUpload(parent)
         val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};parent.addView(list)
         lateinit var render:()->Unit
         fun change(text:String){
@@ -1941,17 +1994,18 @@ class MainActivity:Activity() {
             }
         }
         fun refresh(sync:Boolean){
-            if(busy)return
+            if(busy||(sync&&!beginGitUpload()))return
             busy=true;note=if(sync)"同步中…" else "刷新中…";render()
             val snapshot=draft;val g=generation;val credential=token
             executor.execute{
                 val result=runCatching{
                     val s=Source(applicationContext,credential)
-                    if(sync)s.syncFeedback(storageRepo,snapshot) else s.feedbackDocument(storageRepo,"main")
+                    if(sync)s.syncFeedback(storageRepo,snapshot,phase=::gitUploadPhase) else s.feedbackDocument(storageRepo,"main")
                 }
                 runOnUiThread{
+                    if(sync)endGitUpload()
                     // Avoid overwriting a newer screen's draft; retry remains idempotent.
-                    if(g!=generation||isDestroyed)return@runOnUiThread
+                    if(g!=generation||isDestroyed){if(sync)boardUploadObserver?.invoke();return@runOnUiThread}
                     busy=false
                     result.onSuccess{remote->
                         runCatching{

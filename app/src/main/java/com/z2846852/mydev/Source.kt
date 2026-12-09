@@ -50,7 +50,7 @@ class Source(private val context:Context,private val token:String) {
         RequirementEditor.rows(md)
         return RequirementDocument(branch,sha,md)
     }
-    internal fun uploadRequirementDocument(repo:String,draft:RequirementDraft):String{
+    internal fun uploadRequirementDocument(repo:String,draft:RequirementDraft,phase:(Int)->Unit={}):String{
         require(ArchivePath.validRepo(repo)&&token.isNotBlank()){"请配置 Contents: Read and write PAT"}
         require(draft.edited!=draft.original&&draft.sha.matches(Regex("[0-9a-f]{40}")))
         val originalRows=RequirementEditor.rows(draft.original)
@@ -59,11 +59,13 @@ class Source(private val context:Context,private val token:String) {
         val branch=checkTarget(repo)
         require(branch==draft.branch){"默认分支已变化，请刷新核对"}
         val remote=requirementDocument(repo)
-        if(remote.text==draft.edited)return remote.sha
+        phase(2)
+        if(remote.text==draft.edited){phase(4);return remote.sha}
         require(remote.branch==draft.branch&&remote.sha==draft.sha&&remote.text==draft.original){"远端需求已变化，保留草稿，请先刷新核对"}
         val encoded=android.util.Base64.encodeToString(draft.edited.toByteArray(Charsets.UTF_8),android.util.Base64.NO_WRAP)
         val payload=JSONObject().put("message","docs: update acceptance requirements from MyDev")
             .put("branch",draft.branch).put("sha",draft.sha).put("content",encoded)
+        phase(3)
         val c=(URL("https://api.github.com/repos/$repo/contents/docs/REQUIREMENTS.md").openConnection() as HttpURLConnection).apply{
             requestMethod="PUT";instanceFollowRedirects=false;connectTimeout=15000;readTimeout=60000;doOutput=true
             setRequestProperty("User-Agent","MyDev");setRequestProperty("Accept","application/vnd.github+json")
@@ -75,7 +77,9 @@ class Source(private val context:Context,private val token:String) {
             c.setFixedLengthStreamingMode(bytes.size);c.outputStream.use{it.write(bytes)}
             val status=c.responseCode;GitHubRequestStats.record(context,"requirements-write",status)
             require(status==200){"上传 HTTP "+status+"；草稿保留，请刷新核对"}
-            return JSONObject(read(c)).getJSONObject("commit").getString("sha")
+            val receipt=JSONObject(read(c)).getJSONObject("commit").getString("sha")
+            phase(4)
+            return receipt
         }finally{c.disconnect()}
     }
     private fun readFeedbackFile(repo:String,path:String,branch:String):RequirementDocument{
@@ -109,7 +113,7 @@ class Source(private val context:Context,private val token:String) {
         FeedbackInbox.document(old.text)
         return old
     }
-    internal fun syncFeedback(repo:String,draft:RequirementDraft,knownRemote:RequirementDocument?=null):RequirementDocument{
+    internal fun syncFeedback(repo:String,draft:RequirementDraft,knownRemote:RequirementDocument?=null,phase:(Int)->Unit={}):RequirementDocument{
         require(ArchivePath.validRepo(repo)&&token.isNotBlank()){"请配置 Contents: Read and write PAT"}
         require(!repo.equals(FeedbackInbox.LEGACY_REPO,true)){"旧仓库已退役，请更新应用"}
         val branch=if(repo.equals(FeedbackInbox.ACTIVE_REPO,true))"main" else checkTarget(repo)
@@ -123,11 +127,13 @@ class Source(private val context:Context,private val token:String) {
         require(!repo.equals(FeedbackInbox.ACTIVE_REPO,true)||remote.diaryBranch!=null){"中央反馈必须写入私有 My Diary"}
         val physicalRepo=if(remote.diaryBranch!=null)FeedbackInbox.DIARY_REPO else repo
         val physicalPath=if(remote.diaryBranch!=null)FeedbackInbox.DIARY_PATH else FeedbackInbox.PATH
+        phase(2)
         val merged=FeedbackInbox.merge(draft.original,draft.edited,remote.text)
-        if(FeedbackInbox.diff(remote.text,merged).isEmpty())return remote
+        if(FeedbackInbox.diff(remote.text,merged).isEmpty()){phase(4);return remote}
         val payload=JSONObject().put("message","data: sync feedback inbox").put("branch",physicalBranch)
             .put("content",android.util.Base64.encodeToString(merged.toByteArray(Charsets.UTF_8),android.util.Base64.NO_WRAP))
         if(remote.sha.isNotEmpty())payload.put("sha",remote.sha)
+        phase(3)
         val c=(URL("https://api.github.com/repos/$physicalRepo/contents/"+physicalPath).openConnection() as HttpURLConnection).apply{
             requestMethod="PUT";instanceFollowRedirects=false;connectTimeout=15000;readTimeout=60000;doOutput=true
             setRequestProperty("User-Agent","MyDev");setRequestProperty("Accept","application/vnd.github+json")
@@ -141,6 +147,8 @@ class Source(private val context:Context,private val token:String) {
             require(status==200||status==201){"同步 HTTP "+status+"；草稿保留"}
             val result=JSONObject(read(c))
             val sha=result.getJSONObject("content").getString("sha")
+            require(sha.matches(Regex("[0-9a-f]{40}"))){"同步回执无效，草稿保留"}
+            phase(4)
             return remote.copy(sha=sha,text=merged)
         }finally{c.disconnect()}
     }

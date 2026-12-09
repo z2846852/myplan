@@ -76,8 +76,9 @@ internal class KitReviewStore(context:Context,private val token:String){
         require(saved.getInt("schema_version")==1){"不支持的审核格式"}
         return Loaded(branch,catalog,KitReviewFormat.ideas(catalog.text),reviews,saved.getJSONObject("decisions"))
     }
-    fun save(expected:Loaded,draft:Map<String,Boolean>):Loaded{
+    fun save(expected:Loaded,draft:Map<String,Boolean>,phase:(Int)->Unit={}):Loaded{
         val current=load()
+        phase(2)
         require(current.branch==expected.branch&&current.catalog.sha==expected.catalog.sha){"建议已变更，请刷新后重新核对"}
         for((key,wanted) in draft){
             fun value(obj:JSONObject)=obj.optJSONObject(key)?.optBoolean("selected")
@@ -88,6 +89,7 @@ internal class KitReviewStore(context:Context,private val token:String){
         val payload=JSONObject().put("message","data: review Kit reuse suggestions").put("branch",current.branch)
             .put("content",Base64.encodeToString(next.toString(2).toByteArray(Charsets.UTF_8),Base64.NO_WRAP))
         if(current.reviews.sha.isNotBlank())payload.put("sha",current.reviews.sha)
+        phase(3)
         val conn=(URL("https://api.github.com/repos/"+FeedbackInbox.DIARY_REPO+"/contents/"+KitReviewFormat.REVIEWS).openConnection() as HttpURLConnection).apply{
             requestMethod="PUT";instanceFollowRedirects=false;connectTimeout=15000;readTimeout=30000;doOutput=true
             setRequestProperty("User-Agent","My Plan")
@@ -100,6 +102,7 @@ internal class KitReviewStore(context:Context,private val token:String){
             conn.setFixedLengthStreamingMode(bytes.size);conn.outputStream.use{it.write(bytes)}
             require(conn.responseCode in listOf(200,201)){"审核上传失败 HTTP "+conn.responseCode+"；勾选已保留"}
         }finally{conn.disconnect()}
+        phase(4)
         val committed=load()
         check(draft.all{(k,v)->committed.saved.optJSONObject(k)?.optBoolean("selected")==v}){"审核结果还未能确认，草稿保留"}
         return committed
@@ -107,10 +110,12 @@ internal class KitReviewStore(context:Context,private val token:String){
 }
 
 internal class KitReviewPanel(context:Context,token:String,private val prefs:SharedPreferences,
-    private val scope:String,private val executor:Executor,private val ui:((()->Unit)->Unit),private val open:(String)->Unit)
+    private val scope:String,private val executor:Executor,private val ui:((()->Unit)->Unit),private val open:(String)->Unit,
+    private val beginUpload:()->Boolean,private val reportUpload:(Int)->Unit,private val endUpload:()->Unit)
     :LinearLayout(context){
     private val store=KitReviewStore(context.applicationContext,token)
     private val status=TextView(context)
+    private val uploadBar=android.widget.ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply{max=4;visibility=GONE}
     private val rows=LinearLayout(context).apply{orientation=VERTICAL}
     private val refresh=Button(context).apply{text="刷新建议"}
     private val save=Button(context).apply{text="上传审核"}
@@ -124,7 +129,7 @@ internal class KitReviewPanel(context:Context,token:String,private val prefs:Sha
         val previous=runCatching{JSONObject(prefs.getString(scope,"{}")?:"{}")}.getOrDefault(JSONObject())
         for(key in previous.keys())draft[key]=previous.optBoolean(key)
         addView(TextView(context).apply{text="勾选表示值得抽象复用。上传只保存审核结果，不合并代码、不分发。";textSize=14f})
-        addView(status);addView(rows)
+        addView(status);addView(uploadBar);addView(rows)
         addView(refresh);addView(save);addView(reset)
         refresh.setOnClickListener{fetch(false)}
         save.setOnClickListener{fetch(true)}
@@ -163,11 +168,16 @@ internal class KitReviewPanel(context:Context,token:String,private val prefs:Sha
         if(busy)return
         val baseline=loaded
         val offered=draft.toMap()
-        if(writing&&(baseline==null||offered.isEmpty()))return
+        if(writing&&(baseline==null||offered.isEmpty()||!beginUpload()))return
+        if(writing){uploadBar.visibility=VISIBLE;uploadBar.progress=1}
         busy=true;render(if(writing)"正在上传审核…" else "正在读取私有建议…")
         executor.execute{
-            val out=runCatching{if(writing)store.save(checkNotNull(baseline),offered) else store.load()}
+            val out=runCatching{if(writing)store.save(checkNotNull(baseline),offered){step->
+                reportUpload(step)
+                ui{if(isAttachedToWindow){uploadBar.progress=step;status.text=PlanUploadStage.message(step)}}
+            } else store.load()}
             ui{
+                if(writing){endUpload();uploadBar.visibility=GONE}
                 busy=false
                 out.fold({ data->
                     loaded=data
