@@ -359,7 +359,7 @@ class MainActivity:Activity() {
         chrome.addView(history,LinearLayout.LayoutParams(-1,dp(48)))
         var busy=false
         var note=""
-        val selected=linkedSetOf<Pair<String,String>>()
+        val excludedIdeas=linkedSetOf<Pair<String,String>>()
         val captureRepo="$account/myplan"
         val captureKey="idea-capture/"+account.lowercase(java.util.Locale.ROOT)
         val reviewKey="board-review-outbox/"+account.lowercase(java.util.Locale.ROOT)
@@ -469,7 +469,7 @@ class MainActivity:Activity() {
                 next
             }.onSuccess{saved->
                 reviewSelected.removeAll(items.map{it.repo to it.item.id}.toSet())
-                selected.removeAll(items.map{it.repo to it.item.id}.toSet())
+                excludedIdeas.removeAll(items.map{it.repo to it.item.id}.toSet())
                 note="已存本机 "+items.size+" 条，待上传";render()
                 val immediate=PendingReview.automaticScope(items,saved,false)
                 if(immediate.isNotEmpty())autoSend?.invoke(immediate)
@@ -765,13 +765,13 @@ class MainActivity:Activity() {
                 actions.addView(add,LinearLayout.LayoutParams(0,dp(48),1f))
                 val eligible=rows.filter{(_,card)->card.id.startsWith("FB-")&&card.id !in localIds}
                 val keys=eligible.map{it.first to it.second.id}.toSet()
-                val all=keys.isNotEmpty()&&keys.all{it in selected}
+                val all=keys.isNotEmpty()&&keys.none{it in excludedIdeas}
                 val selectAll=diaryTap(if(all)"取消全选" else "全选","选择当前筛选下所有已同步点子",13f){
-                    if(all)selected.removeAll(keys) else selected.addAll(keys)
+                    if(all)excludedIdeas.addAll(keys) else excludedIdeas.removeAll(keys)
                     render()
                 }.apply{isEnabled=!busy&&keys.isNotEmpty()}
                 actions.addView(selectAll,LinearLayout.LayoutParams(0,dp(48),1f))
-                val chosen=eligible.filter{(repo,card)->(repo to card.id) in selected}
+                val chosen=eligible.filter{(repo,card)->(repo to card.id) !in excludedIdeas}
                 val queue=diaryTap("批量开始 "+chosen.size,"批量授权入队，由 AI 逐条认领",13f){
                     AlertDialog.Builder(this).setTitle("加入未开始？")
                         .setMessage("将 "+chosen.size+" 条加到「未开始」并立即同步 GitHub；不上传其他待传变更，也不会自动启动 AI。同步失败会保留在本机，可手动重试。")
@@ -904,8 +904,8 @@ class MainActivity:Activity() {
                         minimumWidth=dp(48);minimumHeight=dp(48)
                         contentDescription="选择："+item.title+" · "+item.statusText
                         isEnabled=!busy&&item.id !in localIds
-                        isChecked=isEnabled&&key in selected
-                        setOnCheckedChangeListener{_,checked->if(checked)selected.add(key) else selected.remove(key);render()}
+                        isChecked=isEnabled&&key !in excludedIdeas
+                        setOnCheckedChangeListener{_,checked->if(checked)excludedIdeas.remove(key) else excludedIdeas.add(key);render()}
                     }
                     line.addView(check,LinearLayout.LayoutParams(dp(48),dp(48)))
                     line.addView(tile,LinearLayout.LayoutParams(0,-2,1f))
