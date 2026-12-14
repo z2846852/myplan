@@ -37,6 +37,45 @@ class UpdateManager(private val activity: android.app.Activity, private val conf
     private val vault = SecureStore(activity, "mykit-updater-vault", "mykit-updater-pat-v1")
     private val dir = File(File(activity.cacheDir,"mykit-updates"),config.repository.replace('/', ':'))
     private var running = false
+    private var foreground = false
+    private var dailyMode = false
+    private var manualRequested = false
+    private var readyDialog: AlertDialog? = null
+    private fun readyFile(): File? {
+        val file=File(dir,"verified.apk")
+        val version=prefs.getInt("ready_version",0)
+        val hash=prefs.getString("ready_hash","") ?: ""
+        val size=prefs.getLong("ready_size",0)
+        return file.takeIf { version.toLong()>currentVersion && size>0 &&
+            hash.matches(Regex("[a-f0-9]{64}")) && it.isFile && it.length()==size }
+    }
+    /** Host calls on resume/pause; one silent check per local calendar day. */
+    fun onHostResumed() {
+        dailyMode=true
+        foreground=true
+        if(running || permissionObserver!=null || readyDialog?.isShowing==true)return
+        val today=java.time.LocalDate.now().toString()
+        if(prefs.getString("auto_check_day",null)!=today && (!config.requiresToken || hasToken())) {
+            prefs.edit().putString("auto_check_day",today).commit()
+            update(background=true)
+        } else offerReady()
+    }
+    fun onHostPaused() { foreground=false }
+    private fun offerReady() {
+        if(!foreground || activity.isFinishing || activity.isDestroyed || readyDialog?.isShowing==true)return
+        val apk=readyFile() ?: return
+        val version=prefs.getInt("ready_version",0)
+        if(prefs.getInt("ready_prompted_version",0)==version)return
+        val dialog=AlertDialog.Builder(activity)
+            .setTitle("新版已准备好")
+            .setMessage(currentName+" → "+config.tagPrefix+version+"\n已下载并校验，可直接安装，无需联网。")
+            .setPositiveButton("立刻更新"){_,_->resumeInstall(apk)}
+            .setNegativeButton("稍后再更",null).create()
+        readyDialog=dialog
+        dialog.setOnDismissListener { readyDialog=null }
+        dialog.show()
+        prefs.edit().putInt("ready_prompted_version",version).apply()
+    }
     private data class Transfer(val label:String,val done:Long=0,val total:Long=0,val speed:Long=0)
     private var state=Transfer("检查更新")
     private var target=""
@@ -100,9 +139,10 @@ class UpdateManager(private val activity: android.app.Activity, private val conf
     fun menu() = checkAndUpdate()
     fun checkAndUpdate() {
         recordInstalledVersion()
-        if(running){showProgress();return}
+        if(running){manualRequested=true;showProgress();return}
+        // A verified cached target takes precedence over network checks.
+        readyFile()?.let { resumeInstall(it); return }
         if(config.requiresToken&&!hasToken()){configure(true);return}
-        // Always check the latest published target. A cached APK is reused only after matching its hash.
         update()
     }
     fun credentials() = configure(false)
@@ -218,9 +258,11 @@ class UpdateManager(private val activity: android.app.Activity, private val conf
         require(signs.size==1){"签名数量异常"}
         return java.security.MessageDigest.getInstance("SHA-256").digest(signs[0].toByteArray()).joinToString(""){"%02x".format(it.toInt() and 255)}
     }
-    private fun update(){
-        if(running){showProgress();return}
-        running=true;target="";state=Transfer("获取 GitHub Release…");showProgress()
+    private fun update(background:Boolean=false){
+        if(running){if(!background){manualRequested=true;showProgress()};return}
+        manualRequested=!background
+        running=true;target="";state=Transfer("获取 GitHub Release…")
+        if(!background)showProgress()
         thread(name="mykit-updater"){
             var stage="检查 Release"
             var ready:File?=null
@@ -337,9 +379,20 @@ class UpdateManager(private val activity: android.app.Activity, private val conf
             }finally{
                 activity.runOnUiThread{
                     running=false;closeProgress()
-                    if(!activity.isFinishing && !activity.isDestroyed){
+                    val requested=manualRequested
+                    manualRequested=false
+                    if(background) {
+                        prefs.edit().putString("auto_check_result",when {
+                            ready!=null -> "ready"
+                            upToDate -> "up_to_date"
+                            else -> failure ?: "unknown"
+                        }).apply()
+                    }
+                    if(!activity.isFinishing && !activity.isDestroyed && (!dailyMode || foreground)){
                         val next=ready
-                        if(next!=null)install(next)
+                        if(next!=null && requested)install(next)
+                        else if(next!=null)offerReady()
+                        else if(!requested)offerReady()
                         else if(upToDate)toast("当前已是最新版")
                         else if(failure!=null)AlertDialog.Builder(activity).setTitle("更新失败").setMessage(failure).setPositiveButton("重试"){_,_->update()}.setNegativeButton("关闭",null).apply{if(!config.requiresToken)setNeutralButton("浏览器下载"){_,_->activity.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(config.latestApkUrl())))}}.show()
                     }

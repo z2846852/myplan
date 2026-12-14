@@ -147,11 +147,13 @@ class MainActivity:Activity() {
     }
     override fun onResume(){
         super.onResume()
+        updater.onHostResumed()
         PlanUsage.observed(this,token)
         KitAuto.prefs(this).registerOnSharedPreferenceChangeListener(kitReceiptObserver)
         KitAuto.ensure(this)
     }
     override fun onPause(){
+        updater.onHostPaused()
         KitAuto.prefs(this).unregisterOnSharedPreferenceChangeListener(kitReceiptObserver)
         super.onPause()
     }
