@@ -9,10 +9,12 @@ internal object BulkRefreshPolicy {
     const val ACTIVE_THINK="z2846852/mythink"
     const val LEGACY_DEV="z2846852/mydev"
     const val ACTIVE_PLAN="z2846852/myplan"
+    const val BODY_REPO="z2846852/mywork"
+    const val BODY_LABEL="My Body"
     fun isRetired(repo:String)=key(repo) in setOf(LEGACY_SOUL,LEGACY_DEV)
     fun preferenceKey(account:String)="dev_bulk_excluded/"+key(account)
     fun currentProject(repo:String):String=when(key(repo)){LEGACY_SOUL->ACTIVE_THINK;LEGACY_DEV->ACTIVE_PLAN;else->repo}
-    fun displayName(repo:String):String=when(key(currentProject(repo))){ACTIVE_THINK->"My Think";ACTIVE_PLAN->"My Plan";else->repo.substringAfter('/')}
+    fun displayName(repo:String):String=when(key(currentProject(repo))){ACTIVE_THINK->"My Think";ACTIVE_PLAN->"My Plan";BODY_REPO->BODY_LABEL;else->repo.substringAfter('/')}
     fun includeSuccessor(account:String):Boolean=key(account)=="z2846852"
     fun migrationExclusions(account:String,excluded:Set<String>,firstPass:Boolean):Set<String>{
         if(!includeSuccessor(account))return excluded

@@ -34,6 +34,8 @@ internal object PlanUsage {
     private val displayedApps = listOf(FeatureUsageSync.App.PLAN, FeatureUsageSync.App.THINK,
         FeatureUsageSync.App.REPLAY, FeatureUsageSync.App.WORK)
     private val apps get() = displayedApps
+    private fun displayLabel(app: FeatureUsageSync.App) =
+        if (app == FeatureUsageSync.App.WORK) BulkRefreshPolicy.BODY_LABEL else app.label
     private val shades = arrayOf("#6DABF6", "#F9B872", "#A3DFAA", "#C9A5FA")
 
     @Synchronized private fun host(context: Context): FeatureUsageHost<Event> =
@@ -99,11 +101,11 @@ internal object PlanUsage {
             details.text = if (data == null) "$selected · 尚未读取" else apps.joinToString("\n\n", prefix = "$selected\n") { target ->
                 val values = data.days[target]?.get(selected)
                 when {
-                    target in data.failures -> "${target.label} · 读取失败"
-                    values == null -> "${target.label} · 无记录（不等于没使用）"
-                    values.isEmpty() -> "${target.label} · 有日报，功能覆盖未知"
+                    target in data.failures -> "${displayLabel(target)} · 读取失败"
+                    values == null -> "${displayLabel(target)} · 无记录（不等于没使用）"
+                    values.isEmpty() -> "${displayLabel(target)} · 有日报，功能覆盖未知"
                     else -> buildString {
-                        append("${target.label} · ${values.values.sum()} 次")
+                        append("${displayLabel(target)} · ${values.values.sum()} 次")
                         fun name(key: String) = labels[target]?.get(key) ?: key
                         values.entries.filter { it.value > 0 }.sortedByDescending { it.value }.forEach { (key, n) ->
                             append("\n  ${name(key)}  $n 次")
@@ -155,7 +157,7 @@ internal object PlanUsage {
         fun renderRemote(data: Remote) {
             remote = data
             status.text = when {
-                data.failures.isNotEmpty() -> "部分应用读取失败：${data.failures.joinToString("、") { it.label }}"
+                data.failures.isNotEmpty() -> "部分应用读取失败：${data.failures.joinToString("、", transform = ::displayLabel)}"
                 data.days.values.all { it.isEmpty() } -> "暂无上传的日报。各 App 开启私有同步后，才会在这里出现。"
                 else -> "各 App 已上传的日报 · 不含今天尚未结束的统计日"
             }
@@ -165,7 +167,7 @@ internal object PlanUsage {
                 val latest = allDates.filterNot { it.isAfter(LocalDate.now()) }.maxOrNull()
                 if (latest != null) selected = latest
             }
-            renderCalendar(values, apps.mapIndexed { i, target -> target.label to shades[i] })
+            renderCalendar(values, apps.mapIndexed { i, target -> displayLabel(target) to shades[i] })
         }
 
         fun alive(serial: Int) = !activity.isDestroyed && panel.isAttachedToWindow && generation == serial

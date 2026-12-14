@@ -205,7 +205,7 @@ class MainActivity:Activity() {
                 val record=rows.getJSONObject(i)
                 val repo=record.getString("repo")
                 val block=card(reportBox)
-                label(block,repo.substringAfter('/'),17f)
+                label(block,BulkRefreshPolicy.displayName(repo),17f)
                 val note=record.optString("status")
                 if(note.isNotBlank())label(block,note,13f)
                 val list=record.optJSONArray("commits")?:org.json.JSONArray()
@@ -625,7 +625,7 @@ class MainActivity:Activity() {
             val repos=visibleRepos()
             if(boardFilter!=null&&repos.none{it.name==boardFilter})boardFilter=null
             val wanted=listOf(captureRepo)
-            picker.text=(boardFilter?.substringAfter('/')?:"全部项目")+" ▾"
+            picker.text=(boardFilter?.let(BulkRefreshPolicy::displayName)?:"全部项目")+" ▾"
             val saved=boardCache.get(captureRepo)?.let{listOf(captureRepo to it)}.orEmpty()
             val central=saved.flatMap{it.second.cards}.filter{it.id.startsWith("FB-")}
             fun matches(card:BoardCard):Boolean {
@@ -798,7 +798,7 @@ class MainActivity:Activity() {
                     }
                     body.addView(composer,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)})
                     val target=boardFilter
-                    label(composer,if(target==null)"先记下来，项目晚点再定" else target.substringAfter('/'),13f)
+                    label(composer,if(target==null)"先记下来，项目晚点再定" else BulkRefreshPolicy.displayName(target),13f)
                     val input=EditText(this).apply{
                         hint="想到什么，就先写下来";contentDescription="点子原话"
                         setText(captureText)
@@ -867,7 +867,7 @@ class MainActivity:Activity() {
                             dialog.setNeutralButton("选择项目"){_,_->
                                 val repos=visibleRepos()
                                 AlertDialog.Builder(this@MainActivity).setTitle("把点子归到项目")
-                                    .setItems(repos.map{it.name.substringAfter('/')}.toTypedArray()){_,i->assign(repo,item,repos[i].name)}.show()
+                                    .setItems(repos.map{BulkRefreshPolicy.displayName(it.name)}.toTypedArray()){_,i->assign(repo,item,repos[i].name)}.show()
                             }
                         }else if(PendingReview.canAccept(item)){
                             dialog.setPositiveButton("打回"){_,_->
@@ -932,7 +932,7 @@ class MainActivity:Activity() {
         }
         picker.setOnClickListener{
             val repos=visibleRepos()
-            val names=(listOf("全部项目")+repos.map{it.name.substringAfter('/')}).toTypedArray()
+            val names=(listOf("全部项目")+repos.map{BulkRefreshPolicy.displayName(it.name)}).toTypedArray()
             AlertDialog.Builder(this).setTitle("筛选项目").setItems(names){_,i->
                 boardFilter=if(i==0)null else repos[i-1].name
                 render()
@@ -1056,7 +1056,7 @@ class MainActivity:Activity() {
                         val name=when(val key=repo.substringAfter('/')){
                             "dual-sub-replay"->"Replay"
                             "mythink"->"My Think"
-                            "mywork"->"My Work"
+                            "mywork"->BulkRefreshPolicy.displayName(repo)
                             "myplan"->"My Plan"
                             else->key
                         }
@@ -1148,7 +1148,7 @@ class MainActivity:Activity() {
                             "dual-sub-replay"->"Replay"
                             "myplan"->"My Plan"
                             "mythink"->"My Think"
-                            "mywork"->"My Work"
+                            "mywork"->repo?.let(BulkRefreshPolicy::displayName)?:rawName
                             else->rawName
                         }
                         val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(42)}
@@ -1383,7 +1383,7 @@ class MainActivity:Activity() {
     private fun repoOrderMenu(repo:String,done:()->Unit){
         val labels=arrayOf("置顶","普通排序","置底")
         val values=intArrayOf(-1,0,1)
-        AlertDialog.Builder(this).setTitle(repo.substringAfter('/'))
+        AlertDialog.Builder(this).setTitle(BulkRefreshPolicy.displayName(repo))
             .setSingleChoiceItems(labels,values.indexOf(repoOrder(repo)).coerceAtLeast(0)){d,i->
                 prefs.edit().putInt("$repo/order",values[i]).apply();d.dismiss();done()
             }.setNegativeButton("取消",null).show()
@@ -1502,7 +1502,7 @@ class MainActivity:Activity() {
                 paintRow(repo)
                 val marker=when(repoOrder(repo)){-1->"↑ ";1->"↓ ";else->""}
                 names.getValue(repo).text=marker+BulkRefreshPolicy.displayName(repo)
-                names.getValue(repo).contentDescription=marker+repo.substringAfter('/')+"，长按设置排序"
+                names.getValue(repo).contentDescription=marker+BulkRefreshPolicy.displayName(repo)+"，长按设置排序"
                 table.addView(r)
                 table.addView(View(this).apply{setBackgroundColor(colors.line)},LinearLayout.LayoutParams(-1,dp(1)))
             }
@@ -1578,7 +1578,7 @@ class MainActivity:Activity() {
             val value=cached[repo]?:return
             render(repo,value.overview)
             val time=java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(value.checkedAt))
-            refreshButtons[repo]?.contentDescription="刷新 "+repo.substringAfter('/')+"；上次查询 "+time
+            refreshButtons[repo]?.contentDescription="刷新 "+BulkRefreshPolicy.displayName(repo)+"；上次查询 "+time
         }
         fun updateRow(repo:String,value:RepoOverview,meta:RepoMeta?):RefreshOutcome{
             val oldPushed=pushed[repo]
@@ -1596,7 +1596,7 @@ class MainActivity:Activity() {
             return outcome
         }
         fun showOutcome(repo:String,outcome:RefreshOutcome){
-            result.text=repo.substringAfter('/')+" · "+outcome.summary()
+            result.text=BulkRefreshPolicy.displayName(repo)+" · "+outcome.summary()
             result.setTextColor(if(outcome.errors.isNotEmpty())colors.amber else if(outcome.changed.isNotEmpty())colors.blue else colors.muted)
         }
         fun single(repo:String){
@@ -1642,7 +1642,7 @@ class MainActivity:Activity() {
                     setTypeface(typeface,Typeface.BOLD)
                     isFocusable=true
                     background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(colors.selected),null,shape(android.graphics.Color.WHITE,4))
-                    contentDescription="刷新 "+repo.substringAfter('/')
+                    contentDescription="刷新 "+BulkRefreshPolicy.displayName(repo)
                     setOnClickListener{single(repo)}
                 }
                 refreshButtons[repo]=control
@@ -1693,7 +1693,7 @@ class MainActivity:Activity() {
                 val control=refreshButtons.getValue(repo);control.text="…";control.isEnabled=false
                 focus(repo)
                 progress.text="已完成 "+done+"/"+targets.size
-                current.text=(done+1).toString()+"/"+targets.size+" · "+repo.substringAfter('/')
+                current.text=(done+1).toString()+"/"+targets.size+" · "+BulkRefreshPolicy.displayName(repo)
                 val oldMeta=metadata[repo]
                 dashboardBulk.execute{
                     val source=Source(applicationContext,credential)
@@ -1707,7 +1707,7 @@ class MainActivity:Activity() {
                             dashboardCache.saveRepos(currentOwner,metadata.values.toList())
                             done++;if(outcome.changed.isNotEmpty())changed++;if(outcome.errors.isNotEmpty())errors++
                             bar.setProgress(done,true);progress.text="已完成 "+done+"/"+targets.size
-                            current.text="已刷新 "+repo.substringAfter('/')+" · "+done+"/"+targets.size
+                            current.text="已刷新 "+BulkRefreshPolicy.displayName(repo)+" · "+done+"/"+targets.size
                             showOutcome(repo,outcome)
                             bar.post{next()}
                         }
@@ -1782,7 +1782,7 @@ class MainActivity:Activity() {
             parent.addView(b,LinearLayout.LayoutParams(0,dp(38),1f).apply{marginEnd=dp(4)})
         }
         small(header,"返回"){requirementScreen(repo,null)}
-        label(body,repo.substringAfter('/')+" · 需求表",19f)
+        label(body,BulkRefreshPolicy.displayName(repo)+" · 需求表",19f)
         showEditorUpload(body)
         val status=label(body,"读取中…",12f)
         val toolbar=LinearLayout(this);body.addView(toolbar)
@@ -2056,7 +2056,7 @@ class MainActivity:Activity() {
         compact(nav,"Git"){gitHistory(repo)}
         compact(nav,"下载"){link("https://github.com/$repo/releases")}
         compact(nav,"CI/CD"){projectCi(repo)}
-        label(body,repo.substringAfter('/'),23f)
+        label(body,BulkRefreshPolicy.displayName(repo),23f)
         val summary=label(body,"正式需求与测试",15f)
         val refreshed=label(body,"",12f)
         val bar=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}

@@ -33,6 +33,14 @@ class BulkRefreshPolicyTest {
         assertEquals(listOf("u/A","u/B","u/C"),BulkRefreshPolicy.choices(discovered,hidden))
         assertEquals(listOf("u/B","u/A"),BulkRefreshPolicy.visible(discovered,setOf("u/c")))
     }
+    @Test fun myBodyIsOnlyADisplayAlias(){
+        val repo="Z2846852/MyWork"
+        assertEquals("My Body",BulkRefreshPolicy.displayName(repo))
+        assertEquals(repo,BulkRefreshPolicy.currentProject(repo))
+        assertEquals(listOf(repo),BulkRefreshPolicy.targets(listOf(repo),emptySet()))
+        assertEquals("MyWork",BulkRefreshPolicy.displayName("someone/MyWork"))
+    }
+
     @Test fun preferencesAreOwnerScoped(){
         assertEquals(BulkRefreshPolicy.preferenceKey("Owner"),BulkRefreshPolicy.preferenceKey("owner"))
         assertNotEquals(BulkRefreshPolicy.preferenceKey("one"),BulkRefreshPolicy.preferenceKey("two"))
