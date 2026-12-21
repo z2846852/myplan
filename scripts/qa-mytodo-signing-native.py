@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Synthetic My Plan signing UX smoke. Requires an offline disposable Android emulator.
 
-Does not install APKs, open browsers, read clipboard contents, print credentials,
-or make any GitHub changes. Requires the CI debug My Plan APK already installed.
+Does not open browsers, read clipboard contents, print credentials, or make GitHub changes.
+Requires My Plan debug already installed; optional --upgrade-apk tests a synthetic upgrade.
 """
 from argparse import ArgumentParser
 import re
+import struct
+import zlib
+from pathlib import Path
 import subprocess
 import time
 from xml.etree import ElementTree as ET
@@ -13,19 +16,18 @@ from xml.etree import ElementTree as ET
 PKG = "com.z2846852.mydev"
 MAIN = PKG + "/.MainActivity"
 GENERATOR = "My Todo 签名生成器"
-START = "生成首套 My Todo 签名"
-CONFIRM = "确认生成"
-BASE64 = "复制签名库 Base64"
-PASSWORD = "复制签名库密码"
-FINGERPRINT = "复制公开 SHA-256 指纹"
-CLEAR = "清除本工具的剪贴板内容"
-CLOSE = "关闭生成器"
-CLOSE_CONFIRM = "关闭并清除页面内容"
+START = "生成并保存"
+EMPTY = "未生成签名"
+SAVED = "已加密保存在本机"
+CLEAR = "清除本工具的剪贴板"
+FIELDS = ("MYTODO_KEYSTORE_B64", "MYTODO_KEY_PASSWORD", "MYTODO_SIGNER_SHA256")
+CLIPS = [f"复制 {kind}：{field}" for field in FIELDS for kind in ("Name", "Value")]
 
 parser = ArgumentParser(description=__doc__)
 parser.add_argument("--serial", required=True)
 parser.add_argument("--adb", default="adb")
 parser.add_argument("--disposable", action="store_true", required=True)
+parser.add_argument("--upgrade-apk", type=Path, help="Optional strictly newer My Plan debug APK, tested only on this disposable emulator")
 args = parser.parse_args()
 if not re.fullmatch(r"(?:emulator-\d+|127\.0\.0\.1:\d+)", args.serial):
     parser.error("explicit emulator- or loopback-only serial required")
@@ -126,64 +128,151 @@ def click(label, scrolls=5):
         time.sleep(.6)
     raise QAFailure("expected button not accessible: "+label)
 
-clipboard_maybe_owned = False
-try:
-    if not any(adb("shell", "getprop", p).strip() == "1" for p in ("ro.kernel.qemu", "ro.boot.qemu")):
-        raise QAFailure("selected adb target is not an emulator")
-    if adb("shell", "getprop", "sys.boot_completed").strip() != "1":
-        raise QAFailure("Android guest is not fully booted")
-    if not adb("shell", "run-as", PKG, "id", allow_fail=True).strip():
-        raise QAFailure("the My Plan debug app must already be installed in this disposable guest")
-    if adb("shell", "settings", "get", "global", "airplane_mode_on").strip() != "1" or \
-       adb("shell", "settings", "get", "global", "wifi_on").strip() != "0":
-        raise QAFailure("set airplane mode on and Wi-Fi off before running this offline smoke")
+
+def app_launch():
     launch = adb("shell", "am", "start", "-W", "-n", MAIN)
     if not re.search(r"(?m)^Status:\s*ok\s*$", launch):
         raise QAFailure("My Plan launcher did not report a successful activity start")
-    print("PASS: My Plan launcher reported a successful startup")
     wait_for("设置")
+
+def open_signer():
     click("设置", scrolls=0)
     wait_for(GENERATOR)
     click(GENERATOR, scrolls=1)
-    root = wait_for("尚未生成")
-    if named(root, BASE64) or named(root, PASSWORD):
-        raise QAFailure("copy controls appeared before generation")
-    print("PASS: native MainActivity → Settings → private signer, no existing result")
+
+def public_fingerprint(root):
+    values = {node.get("text", "").strip() for node in root.iter("node")
+              if node.get("package") == PKG and re.fullmatch(r"[0-9a-f]{64}", node.get("text", "").strip())}
+    if len(values) != 1:
+        raise QAFailure("exactly one public certificate fingerprint was not visibly present")
+    return next(iter(values))
+
+def one_png_screen_has_app_pixels():
+    # Called before copying any credentials, after accessibility proved only a
+    # public fingerprint is visible. No screenshot file or pixel data is logged.
+    try:
+        r = subprocess.run([args.adb, "-s", args.serial, "exec-out", "screencap", "-p"],
+                           capture_output=True, check=True, timeout=25)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise QAFailure("Android did not allow app screenshot") from e
+    src = r.stdout
+    if not src.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise QAFailure("screenshot was denied or not PNG")
+    p=8
+    data=[]
+    w=h=depth=color=interlace=0
+    while p+12<=len(src):
+        n, tag=struct.unpack_from(">I4s",src,p)
+        p+=8
+        chunk=src[p:p+n]
+        p+=n+4
+        if len(chunk)!=n:
+            raise QAFailure("truncated screenshot")
+        if tag==b"IHDR":
+            w,h,depth,color,_,_,interlace=struct.unpack(">IIBBBBB",chunk)
+        elif tag==b"IDAT":
+            data.append(chunk)
+        elif tag==b"IEND":
+            break
+    bpp={0:1,2:3,4:2,6:4}.get(color)
+    if w<240 or h<320 or not bpp or depth!=8 or interlace:
+        raise QAFailure("screenshot did not have the expected screen RGB/grayscale format")
+    raw=zlib.decompress(b"".join(data))
+    row_width=w*bpp
+    if len(raw)!=(row_width+1)*h:
+        raise QAFailure("screenshot has invalid scanline length")
+    previous=bytearray(row_width)
+    central=set()
+    for y in range(h):
+        pos=y*(row_width+1)
+        kind=raw[pos]
+        row=bytearray(raw[pos+1:pos+1+row_width])
+        for x in range(row_width):
+            a=row[x-bpp] if x>=bpp else 0
+            b=previous[x]
+            c=previous[x-bpp] if x>=bpp else 0
+            if kind==0:
+                break
+            if kind==1: add=a
+            elif kind==2: add=b
+            elif kind==3: add=(a+b)//2
+            elif kind==4:
+                predictor=a+b-c
+                pa,pb,pc=abs(predictor-a),abs(predictor-b),abs(predictor-c)
+                add=a if pa<=pb and pa<=pc else (b if pb<=pc else c)
+            else: raise QAFailure("unsupported screenshot scanline filter")
+            row[x]=(row[x]+add)&255
+        if h//7<y<h*6//7 and y%max(1,h//80)==0:
+            for xx in range(w//12,w*11//12,max(1,w//100)):
+                visible=row[xx*bpp:xx*bpp+(3 if color in (2,6) else 1)]
+                central.add(tuple(v//12 for v in visible))
+        previous=row
+    if len(central)<4:
+        raise QAFailure("app area of screenshot was blank or protected")
+
+def version_code():
+    raw=adb("shell","dumpsys","package",PKG)
+    found=re.search(r"(?m)^\s*versionCode=([0-9]+)\b",raw)
+    if not found:
+        raise QAFailure("could not read installed QA app version")
+    return int(found.group(1))
+
+clipboard_maybe_owned = False
+try:
+    if not any(adb("shell", "getprop", p).strip()=="1" for p in ("ro.kernel.qemu","ro.boot.qemu")):
+        raise QAFailure("selected adb target is not an emulator")
+    if adb("shell","getprop","sys.boot_completed").strip()!="1":
+        raise QAFailure("Android guest is not fully booted")
+    if not adb("shell","run-as",PKG,"id",allow_fail=True).strip():
+        raise QAFailure("the My Plan debug app must already be installed in this disposable guest")
+    if adb("shell","settings","get","global","airplane_mode_on").strip()!="1" or \
+       adb("shell","settings","get","global","wifi_on").strip()!="0":
+        raise QAFailure("set airplane mode on and Wi-Fi off before running this offline smoke")
+    app_launch()
+    open_signer()
+    first=wait_for(EMPTY)
+    if any(named(first,x,enabled=True) for x in CLIPS if x.startswith("复制 Value")):
+        raise QAFailure("secret-value copy control enabled before signing key generation")
     click(START)
-    wait_for(CONFIRM)
-    click("取消", scrolls=0)
-    wait_for("尚未生成")
-    click(START)
-    wait_for(CONFIRM)
-    click(CONFIRM, scrolls=0)
-    wait_for("生成完成。请先保存恢复副本，再配置 GitHub。", seconds=140)
-    # Dumps are parsed in memory; the public fingerprint is the only value expected
-    # to appear as text. Drive copy controls without reading clipboard payloads.
-    click(BASE64)
-    clipboard_maybe_owned = True
-    tree()
-    click(PASSWORD)
-    tree()
-    click(FINGERPRINT)
-    tree()
+    result=wait_for(SAVED,seconds=140)
+    expected=public_fingerprint(result)
+    if named(result,START,enabled=True):
+        raise QAFailure("generation control still allows replacement of a stored identity")
+    one_png_screen_has_app_pixels()
+    print("PASS: native Settings, one-click generation, no exposed secret, screenshot has visible app pixels")
+    for label in CLIPS:
+        clipboard_maybe_owned=True
+        click(label)
+        tree()
     click(CLEAR)
-    clipboard_maybe_owned = False
-    print("PASS: offline confirmed generation, three copy controls, no credential text, dedicated clear action")
-    click(CLOSE)
-    wait_for(CLOSE_CONFIRM)
-    click(CLOSE_CONFIRM, scrolls=0)
+    clipboard_maybe_owned=False
+    print("PASS: six independent Name/Value controls and clipboard clear traversed; no clipboard values read")
+    adb("shell","input","keyevent","KEYCODE_BACK")
     wait_for("设置")
-    click("设置", scrolls=0)
-    wait_for(GENERATOR)
-    click(GENERATOR, scrolls=1)
-    root = wait_for("尚未生成")
-    if named(root, BASE64) or named(root, PASSWORD):
-        raise QAFailure("previous signing credentials appeared after reopening")
-    print("PASS: exit confirmation and no prior result after reopen")
-except QAFailure as e:
+    adb("shell","am","force-stop",PKG)
+    app_launch()
+    open_signer()
+    resumed=wait_for(SAVED)
+    if public_fingerprint(resumed)!=expected or named(resumed,START,enabled=True):
+        raise QAFailure("stored identity changed or offered replacement after force-stop")
+    print("PASS: same public signing identity after force-stop; no regeneration or prompt")
+    if args.upgrade_apk is not None:
+        prior=version_code()
+        path=args.upgrade_apk.resolve(strict=True)
+        if path.suffix!=".apk":
+            raise QAFailure("optional upgrade file must be a My Plan debug APK")
+        adb("install","-r",str(path),timeout=120)
+        if version_code()<=prior or not adb("shell","run-as",PKG,"id",allow_fail=True).strip():
+            raise QAFailure("optional in-place install was not a strictly newer debuggable My Plan")
+        adb("shell","am","force-stop",PKG)
+        app_launch()
+        open_signer()
+        if public_fingerprint(wait_for(SAVED))!=expected:
+            raise QAFailure("signing identity changed across in-place APK upgrade")
+        print("PASS: same public signing identity across inclusive synthetic APK upgrade")
+except (QAFailure, OSError, zlib.error, struct.error) as e:
     if clipboard_maybe_owned:
-        try:
-            click(CLEAR)
-        except QAFailure:
-            pass
+        try: click(CLEAR)
+        except QAFailure: pass
     raise SystemExit("SMOKE NOT VERIFIED: "+str(e))
+

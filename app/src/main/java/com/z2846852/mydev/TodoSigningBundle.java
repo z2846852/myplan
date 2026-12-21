@@ -9,6 +9,9 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.math.BigInteger;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -33,6 +36,10 @@ final class TodoSigningBundle implements AutoCloseable {
     static final String PASSWORD_FIELD = "MYTODO_KEY_PASSWORD";
     static final String FINGERPRINT_FIELD = "MYTODO_SIGNER_SHA256";
     private static final String HEX = "0123456789abcdef";
+    private static final int PAYLOAD_VERSION = 1;
+    private static final int PASSWORD_LENGTH = 48;
+    private static final int FINGERPRINT_LENGTH = 64;
+    private static final int MAX_KEYSTORE_LENGTH = 12000;
     private final byte[] pkcs12;
     private final char[] password;
     private final String fingerprint;
@@ -71,7 +78,7 @@ final class TodoSigningBundle implements AutoCloseable {
         // Actions Secrets. Use the same value for the store and its one key entry.
         byte[] entropy = new byte[36];
         byte[] passwordBytes = null;
-        char[] password = new char[48];
+        char[] password = new char[PASSWORD_LENGTH];
         boolean resultOwnsPassword = false;
         try (WipeableOutput stream = new WipeableOutput()) {
             random.nextBytes(entropy);
@@ -116,6 +123,41 @@ final class TodoSigningBundle implements AutoCloseable {
     String fingerprint() {
         checkOpen();
         return fingerprint;
+    }
+
+    // Only the vault consumes this payload. It must be encrypted before any disk write.
+    byte[] payload() {
+        checkOpen();
+        if (pkcs12.length == 0 || pkcs12.length > MAX_KEYSTORE_LENGTH) {
+            throw new IllegalStateException("Unsupported signing bundle size");
+        }
+        ByteBuffer out = ByteBuffer.allocate(4 + PASSWORD_LENGTH + FINGERPRINT_LENGTH + pkcs12.length);
+        out.putInt(PAYLOAD_VERSION);
+        for (char c : password) out.put((byte)c);
+        out.put(fingerprint.getBytes(StandardCharsets.US_ASCII));
+        out.put(pkcs12);
+        return out.array();
+    }
+
+    static TodoSigningBundle fromPayload(byte[] payload) throws IOException {
+        int keyLength = payload.length - 4 - PASSWORD_LENGTH - FINGERPRINT_LENGTH;
+        if (keyLength <= 0 || keyLength > MAX_KEYSTORE_LENGTH) throw new IOException("Invalid signing bundle size");
+        ByteBuffer in = ByteBuffer.wrap(payload);
+        if (in.getInt() != PAYLOAD_VERSION) throw new IOException("Unsupported signing bundle version");
+        for (int i = 0; i < PASSWORD_LENGTH; i++) {
+            int c = payload[4 + i] & 0xff;
+            if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == '-')) {
+                throw new IOException("Invalid signing bundle password format");
+            }
+        }
+        String fingerprint = new String(payload, 4 + PASSWORD_LENGTH, FINGERPRINT_LENGTH, StandardCharsets.US_ASCII);
+        if (!fingerprint.matches("[0-9a-f]{64}")) throw new IOException("Invalid signing bundle fingerprint");
+        char[] password = new char[PASSWORD_LENGTH];
+        for (int i = 0; i < password.length; i++) password[i] = (char)in.get();
+        in.position(4 + PASSWORD_LENGTH + FINGERPRINT_LENGTH);
+        byte[] pkcs12 = new byte[keyLength];
+        in.get(pkcs12);
+        return new TodoSigningBundle(pkcs12, password, fingerprint);
     }
 
     private void checkOpen() {

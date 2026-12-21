@@ -81,6 +81,23 @@ public class TodoSigningBundleTest {
         }
     }
 
+    @Test public void localStoragePayloadRoundtripsWithoutChangingTheSigningIdentity() throws Exception {
+        try (TodoSigningBundle original = TodoSigningBundle.generate()) {
+            byte[] payload = original.payload();
+            try (TodoSigningBundle loaded = TodoSigningBundle.fromPayload(payload)) {
+                assertEquals(original.fingerprint(), loaded.fingerprint());
+                // Only boolean assertions: never write the fixture passwords or bundles into reports.
+                assertTrue(original.base64ForCopy().equals(loaded.base64ForCopy()));
+                assertTrue(original.passwordForCopy().equals(loaded.passwordForCopy()));
+                payload[0] ^= 1;
+                assertThrows(java.io.IOException.class, () -> TodoSigningBundle.fromPayload(payload));
+                assertThrows(java.io.IOException.class, () -> TodoSigningBundle.fromPayload(new byte[5]));
+            } finally {
+                Arrays.fill(payload, (byte) 0);
+            }
+        }
+    }
+
     @Test public void closedBundleCannotCopy() throws Exception {
         TodoSigningBundle bundle = TodoSigningBundle.generate();
         bundle.close();
