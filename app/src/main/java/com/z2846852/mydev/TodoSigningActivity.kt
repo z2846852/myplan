@@ -1,7 +1,6 @@
 package com.z2846852.mydev
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -12,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.view.View
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -22,25 +20,25 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
-/** No exports, files, logs, intents or saved instance state carry these credentials. */
+/** Screenshots may capture this public UI. Secret values are never rendered. */
 class TodoSigningActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val clipboardOwner = UUID.randomUUID().toString()
-    private var bundle: TodoSigningBundle? = null
-    private var generating = false
-    private lateinit var generateButton: Button
+    private lateinit var vault: TodoSigningVault
+    private var signing: TodoSigningBundle? = null
+    private val valueButtons = mutableListOf<Button>()
+    private lateinit var generate: Button
     private lateinit var status: TextView
     private lateinit var fingerprint: TextView
-    private lateinit var values: LinearLayout
+    private var mayGenerate = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         title = "My Todo 签名生成器"
+        vault = TodoSigningVault(applicationContext)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(20))
-            // Keep the view tree out of Bundle and the Autofill service.
+            setPadding(dp(16), dp(12), dp(16), dp(16))
             isSaveFromParentEnabled = false
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         }
@@ -48,7 +46,6 @@ class TodoSigningActivity : Activity() {
             isFillViewport = true
             isSaveEnabled = false
             addView(body)
-            // My Plan targets API 35; keep the tool clear of gesture/status bars.
             setOnApplyWindowInsetsListener { view, insets ->
                 if (Build.VERSION.SDK_INT >= 30) {
                     val bars = insets.getInsets(
@@ -61,88 +58,91 @@ class TodoSigningActivity : Activity() {
             }
         }
         setContentView(scroll)
-        if (Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-            ) { requestExit() }
-        }
 
-        text(body, "My Todo 签名生成器", 23f, true)
-        text(body, "只用于 My Todo 首次正式签名，别用于替换已经发布版本的密钥。仅在手机本地生成，不联网、不写文件，也不自动上传。")
-        generateButton = button(body, "生成首套 My Todo 签名") { confirmGeneration() }
-        status = text(body, "尚未生成").apply {
+        text(body, "My Todo 签名生成器", 22f, true)
+        status = text(body, "正在读取本机签名…").apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        values = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        generate = button(body, "生成并保存") { create() }.apply { isEnabled = false }
+        text(body, "GitHub Secrets · 新建两项", 17f, true)
+        row(body, TodoSigningBundle.KEYSTORE_FIELD, true) { it.base64ForCopy() }
+        row(body, TodoSigningBundle.PASSWORD_FIELD, true) { it.passwordForCopy() }
+        button(body, "打开 GitHub Secrets") { githubSettings("secrets") }
+        text(body, "GitHub Variables · 新建一项", 17f, true)
+        row(body, TodoSigningBundle.FINGERPRINT_FIELD, false) { it.fingerprint() }
+        fingerprint = text(body, "").apply {
+            typeface = Typeface.MONOSPACE
             visibility = View.GONE
         }
-        body.addView(values)
-        text(values, "1 · 保存恢复副本", 18f, true)
-        text(values, "把 Base64 和对应密码分别复制到可信密码管理器的加密备注。关闭页面、旋转屏幕或系统回收进程可能丢失结果；GitHub Secrets 设置后也看不回。不要发给任何人或粘贴到聊天。")
-        text(values, "2 · 在 GitHub 添加两个 Secrets", 18f, true)
-        text(values, "打开下方的 My Todo Actions Secrets。点 New repository secret，把字段名填到 Name，复制的值贴到 Secret，再点 Add secret。两项分别建。")
-        text(values, TodoSigningBundle.KEYSTORE_FIELD, bold = true)
-        button(values, "复制签名库 Base64") {
-            bundle?.let { copy(TodoSigningBundle.KEYSTORE_FIELD, it.base64ForCopy(), true) }
-        }
-        text(values, TodoSigningBundle.PASSWORD_FIELD, bold = true)
-        text(values, "这是签名库密码，不是 GitHub 密码或 PAT。")
-        button(values, "复制签名库密码") {
-            bundle?.let { copy(TodoSigningBundle.PASSWORD_FIELD, it.passwordForCopy(), true) }
-        }
-        button(values, "打开 My Todo Actions Secrets") { githubSettings("secrets") }
-        text(values, "3 · 在 GitHub 添加公开指纹", 18f, true)
-        text(values, "打开下方的 My Todo Actions Variables。点 New repository variable，把字段名填到 Name、指纹贴到 Value，再点 Add variable。")
-        text(values, TodoSigningBundle.FINGERPRINT_FIELD, bold = true)
-        fingerprint = text(values, "").apply { typeface = Typeface.MONOSPACE }
-        button(values, "复制公开 SHA-256 指纹") {
-            bundle?.let { copy(TodoSigningBundle.FINGERPRINT_FIELD, it.fingerprint(), false) }
-        }
-        button(values, "打开 My Todo Actions Variables") { githubSettings("variables") }
-        text(values, "每次复制前确认要粘贴到哪。系统仅隐藏敏感预览；输入法或设备间剪贴板同步仍可能读取内容，建议先关闭剪贴板同步。")
-        button(values, "清除本工具的剪贴板内容") { clearOwnClipboard() }
-        button(body, "关闭生成器") { requestExit() }
+        button(body, "打开 GitHub Variables") { githubSettings("variables") }
+        button(body, "清除本工具的剪贴板") { clearOwnClipboard() }
+        load()
     }
 
-    private fun confirmGeneration() {
-        if (generating || bundle != null) return
-        AlertDialog.Builder(this)
-            .setTitle("生成新的 My Todo 签名？")
-            .setMessage("只在从未给 My Todo 配置正式签名时继续。已经配置过就使用原来的签名，不要重新生成。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("确认生成") { _, _ -> generate() }
-            .show()
+    private fun row(parent: LinearLayout, field: String, sensitive: Boolean, value: (TodoSigningBundle) -> String) {
+        text(parent, field, 14f, true)
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        parent.addView(buttons)
+        fun slot(title: String, description: String, click: () -> Unit): Button =
+            Button(this).apply {
+                text = title
+                contentDescription = description
+                isAllCaps = false
+                minimumHeight = dp(48)
+                setOnClickListener { click() }
+                buttons.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+        slot("复制 Name", "复制 Name：$field") { copy("Name", field, false) }
+        valueButtons += slot("复制 Value", "复制 Value：$field") {
+            signing?.let { copy("Value", value(it), sensitive) }
+        }.apply { isEnabled = false }
     }
 
-    private fun generate() {
-        if (generating || bundle != null) return
-        generating = true
-        generateButton.isEnabled = false
-        values.visibility = View.GONE
-        status.text = "正在本机生成签名…"
+    private fun load() {
         worker.execute {
-            val ready = runCatching { TodoSigningBundle.generate() }.getOrNull()
+            val result = runCatching { vault.load() }
             runOnUiThread {
                 if (isDestroyed || isFinishing) {
-                    ready?.close()
+                    result.getOrNull()?.close()
                     return@runOnUiThread
                 }
-                generating = false
-                generateButton.isEnabled = true
-                if (ready == null) {
-                    status.text = "未能生成，未写入任何数据。可重试。"
-                } else {
-                    bundle = ready
-                    generateButton.visibility = View.GONE
-                    status.text = "生成完成。请先保存恢复副本，再配置 GitHub。"
-                }
-                bundle?.let {
-                    fingerprint.text = it.fingerprint()
-                    values.visibility = View.VISIBLE
-                }
+                result.fold({ existing ->
+                    if (existing != null) showSaved(existing)
+                    else {
+                        status.text = "未生成签名"
+                        mayGenerate = true
+                        generate.isEnabled = true
+                    }
+                }, { status.text = "本机签名读取失败，未覆盖。" })
             }
         }
+    }
+
+    private fun create() {
+        if (!mayGenerate) return
+        mayGenerate = false
+        status.text = "正在生成并保存…"
+        generate.isEnabled = false
+        worker.execute {
+            val result = runCatching { vault.loadOrCreate() }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) {
+                    result.getOrNull()?.close()
+                    return@runOnUiThread
+                }
+                result.fold(::showSaved, { status.text = "保存未确认，重开页面检查。" })
+            }
+        }
+    }
+
+    private fun showSaved(existing: TodoSigningBundle) {
+        signing?.close()
+        signing = existing
+        generate.visibility = View.GONE
+        status.text = "已加密保存在本机"
+        fingerprint.text = existing.fingerprint()
+        fingerprint.visibility = View.VISIBLE
+        valueButtons.forEach { it.isEnabled = true }
     }
 
     private fun copy(label: String, text: String, sensitive: Boolean) {
@@ -150,12 +150,11 @@ class TodoSigningActivity : Activity() {
             val clip = ClipData.newPlainText(label, text)
             clip.description.extras = PersistableBundle().apply {
                 putString(CLIP_OWNER, clipboardOwner)
-                // Literal is the Android-documented compatibility key for Android < 33.
                 if (sensitive) putBoolean("android.content.extra.IS_SENSITIVE", true)
             }
             getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         }.isSuccess
-        Toast.makeText(this, if (ok) "已复制：$label" else "未能复制，请重试", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (ok) "已复制 $label" else "未能复制，请重试", Toast.LENGTH_SHORT).show()
     }
 
     private fun clearOwnClipboard() {
@@ -168,37 +167,22 @@ class TodoSigningActivity : Activity() {
             else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
             true
         }.getOrDefault(false)
-        Toast.makeText(this, if (cleared) "已清除本工具的剪贴板内容" else "未改动剪贴板", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (cleared) "剪贴板已清除" else "未改动剪贴板", Toast.LENGTH_SHORT).show()
     }
 
     private fun githubSettings(kind: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/z2846852/mytodo/settings/$kind/actions")))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "找不到浏览器，请打开 GitHub 的 My Todo 仓库设置", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "找不到浏览器", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() = requestExit()
-
-    private fun requestExit() {
-        if (isFinishing) return
-        if (bundle == null && !generating) {
-            finish()
-            return
-        }
-        AlertDialog.Builder(this).setTitle("关闭签名生成器？")
-            .setMessage("页面关闭后无法找回本次结果。离开前请在密码管理器保存 Base64 和对应密码。关闭不会清空系统剪贴板。")
-            .setNegativeButton("继续留在这里", null)
-            .setPositiveButton("关闭并清除页面内容") { _, _ -> finish() }
-            .show()
     }
 
     override fun onDestroy() {
-        bundle?.close()
-        bundle = null
-        worker.shutdownNow()
+        signing?.close()
+        signing = null
+        // Let a requested atomic save finish if the device rotates mid-generation.
+        worker.shutdown()
         super.onDestroy()
     }
 
@@ -207,7 +191,7 @@ class TodoSigningActivity : Activity() {
             text = content
             textSize = size
             if (bold) setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, dp(3), 0, dp(3))
             target.addView(this)
         }
 
