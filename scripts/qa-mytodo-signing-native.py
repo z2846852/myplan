@@ -45,8 +45,18 @@ def adb(*parts, timeout=45, allow_fail=False):
         raise QAFailure("ADB command failed")
     return r.stdout
 
+dump_ok = False
+
 def tree():
-    data = adb("shell", "uiautomator", "dump", "/dev/stdout", timeout=18, allow_fail=True)
+    global dump_ok
+    # Some Android shell versions do not permit UiAutomator to open /dev/stdout.
+    # Keep this ephemeral inside the disposable guest and never log the XML.
+    dump_path = "/data/local/tmp/myplan-qa-signing-window.xml"
+    try:
+        adb("shell", "uiautomator", "dump", "--compressed", dump_path, timeout=20, allow_fail=True)
+        data = adb("exec-out", "cat", dump_path, timeout=8, allow_fail=True)
+    finally:
+        adb("shell", "rm", "-f", dump_path, timeout=8, allow_fail=True)
     left, right = data.find("<?xml"), data.rfind("</hierarchy>")
     if left < 0 or right < left:
         return None
@@ -54,6 +64,7 @@ def tree():
         root = ET.fromstring(data[left:right+len("</hierarchy>")])
     except ET.ParseError:
         return None
+    dump_ok = True
     for node in root.iter("node"):
         for attr in ("text", "content-desc"):
             value = node.get(attr, "").strip()
@@ -85,7 +96,7 @@ def wait_for(label, seconds=75):
         if hit:
             return root
         time.sleep(1)
-    raise QAFailure("expected UI not visible: "+label)
+    raise QAFailure("expected UI not visible: " + label + "; valid accessibility dump seen: " + str(dump_ok))
 
 def scroll(root):
     if root is None:
@@ -126,7 +137,10 @@ try:
     if adb("shell", "settings", "get", "global", "airplane_mode_on").strip() != "1" or \
        adb("shell", "settings", "get", "global", "wifi_on").strip() != "0":
         raise QAFailure("set airplane mode on and Wi-Fi off before running this offline smoke")
-    adb("shell", "am", "start", "-W", "-n", MAIN, allow_fail=True)
+    launch = adb("shell", "am", "start", "-W", "-n", MAIN)
+    if not re.search(r"(?m)^Status:\s*ok\s*$", launch):
+        raise QAFailure("My Plan launcher did not report a successful activity start")
+    print("PASS: My Plan launcher reported a successful startup")
     wait_for("设置")
     click("设置", scrolls=0)
     wait_for(GENERATOR)

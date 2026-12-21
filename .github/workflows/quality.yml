@@ -37,7 +37,7 @@ jobs:
       - name: Verify installed version update UX contract
         run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mydev/MainActivity.kt
       - name: Build a synthetic signature test APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleRelease --no-daemon
       - name: Quality checks and My Todo keytool/apksigner interoperability
         run: |
           set -euo pipefail
@@ -45,7 +45,7 @@ jobs:
           apksigner="$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)"
           test -x "$apksigner"
           export MYPLAN_TEST_APKSIGNER="$apksigner"
-          export MYPLAN_TEST_APK="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+          export MYPLAN_TEST_APK="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -f "$MYPLAN_TEST_APK"
           gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
       - uses: actions/upload-artifact@v4

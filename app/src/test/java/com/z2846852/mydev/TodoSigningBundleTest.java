@@ -25,9 +25,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Locale;
-import java.util.TreeSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import com.android.apksig.ApkVerifier;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.Test;
@@ -128,18 +126,14 @@ public class TodoSigningBundleTest {
                     "--ks-pass", "env:TODO_FIXTURE_PASSWORD", "--key-pass", "env:TODO_FIXTURE_PASSWORD",
                     "--v4-signing-enabled", "false", "--out", apk.toString(), unsignedFixture);
                 String verification = command(null, apksigner, "verify", "--verbose", "--print-certs", apk.toString());
-                Pattern certificateDigest = Pattern.compile(
-                    "^Signer\\b.*? certificate SHA-256 digest:\\s*([0-9a-f:]+)\\s*$",
-                    Pattern.CASE_INSENSITIVE);
-                TreeSet<String> signerDigests = new TreeSet<>();
-                for (String line : verification.split("\\R")) {
-                    Matcher candidate = certificateDigest.matcher(line.trim());
-                    if (candidate.matches()) {
-                        signerDigests.add(candidate.group(1).replace(":", "").toLowerCase(Locale.ROOT));
-                    }
-                }
-                assertEquals("Verified APK must have exactly the generated signer certificate",
-                    Collections.singleton(bundle.fingerprint()), signerDigests);
+                System.out.println("apksigner CLI: verified; output line count=" + verification.lines().count()
+                    + ", contains SHA-256 label=" + verification.contains("SHA-256"));
+                ApkVerifier.Result checked = new ApkVerifier.Builder(apk.toFile()).build().verify();
+                assertTrue("Synthetic APK did not verify with Android's verifier: "
+                    + checked.getAllErrors(), checked.isVerified());
+                assertEquals("Verified APK must have exactly one signer", 1, checked.getSignerCertificates().size());
+                assertEquals("Verified APK certificate must be the one in the generated PKCS#12",
+                    bundle.fingerprint(), hexSha256(checked.getSignerCertificates().get(0).getEncoded()));
             }
         } finally {
             Files.deleteIfExists(apk);
