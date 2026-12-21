@@ -225,9 +225,24 @@ try:
         raise QAFailure("Android guest is not fully booted")
     if not adb("shell","run-as",PKG,"id",allow_fail=True).strip():
         raise QAFailure("the My Plan debug app must already be installed in this disposable guest")
-    if adb("shell","settings","get","global","airplane_mode_on").strip()!="1" or \
-       adb("shell","settings","get","global","wifi_on").strip()!="0":
-        raise QAFailure("set airplane mode on and Wi-Fi off before running this offline smoke")
+    # Wi-Fi state persists an airplane-disabled value (3) on some Android images.
+    # Await the actual service transition, then check the radio state, not only one integer.
+    until = time.monotonic()+35
+    while True:
+        airplane = adb("shell","settings","get","global","airplane_mode_on").strip()
+        wifi_setting = adb("shell","settings","get","global","wifi_on").strip()
+        wifi_state = adb("shell","cmd","wifi","status",allow_fail=True).casefold()
+        wifi_off = re.search(r"wi-?fi\s+is\s+disabled",wifi_state) is not None
+        wifi_enabled = re.search(r"wi-?fi\s+is\s+enabled",wifi_state) is not None
+        if airplane=="1" and (wifi_off or (not wifi_enabled and wifi_setting in ("0","3"))):
+            break
+        if time.monotonic()>=until:
+            raise QAFailure(
+                "offline precondition not achieved; airplane enabled="
+                +str(airplane=="1")+"; settings Wi-Fi radio off="+str(wifi_setting in ("0","3"))
+                +"; Wi-Fi service reports disabled="+str(wifi_off))
+        time.sleep(1)
+    print("PASS: offline Android guest confirmed")
     app_launch()
     open_signer()
     first=wait_for(EMPTY)
