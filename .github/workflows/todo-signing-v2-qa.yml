@@ -1,0 +1,86 @@
+name: My Plan Todo signing v2 QA
+on:
+  push:
+    branches: [qa/mytodo-signing-v2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-synthetic:
+    if: github.ref == 'refs/heads/qa/mytodo-signing-v2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Android SDK and synthetic test builds
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64"
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest -PtodoSigningV2Qa=true --no-daemon
+      - name: Verify packaged arm64 native libraries are present and aligned to 16KB
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          zipalign="$(find "$sdk/build-tools" -type f -name zipalign | sort -V | tail -1)"
+          test -x "$zipalign"
+          "$zipalign" -c -P 16 4 "$apk"
+          python3 - "$apk" <<'PY'
+          import io, struct, sys, zipfile
+          libs = ("libsodium.so", "libjnidispatch.so")
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for name in libs:
+                  data = z.read("lib/arm64-v8a/" + name)
+                  assert data[:6] == bytes.fromhex("7f454c460201"), name + ": not a 64-bit ELF"
+                  off = struct.unpack_from("<Q", data, 32)[0]
+                  entry_size, count = struct.unpack_from("<HH", data, 54)
+                  alignments = [
+                      struct.unpack_from("<Q", data, off + i * entry_size + 48)[0]
+                      for i in range(count)
+                      if struct.unpack_from("<I", data, off + i * entry_size)[0] == 1
+                  ]
+                  assert alignments and min(alignments) >= 0x4000, name + ": unaligned load segment"
+          print("Arm64 ELF segment alignment checked; physical arm64 execution is not tested here")
+          PY
+      - name: Launch fresh emulator and exercise native LibSodium and Android Keystore
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          export PATH="$sdk/platform-tools:$sdk/emulator:$PATH"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n myplan-v2-qa --package "system-images;android-35;google_apis;x86_64"
+          emulator -avd myplan-v2-qa -wipe-data -no-window -noaudio -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/myplan-emu.txt" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          timeout 240s adb wait-for-device
+          ready=0
+          for i in {1..90}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
+              ready=1; break
+            fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb shell input keyevent 82
+          gradle :app:connectedDebugAndroidTest -PtodoSigningV2Qa=true -Pandroid.testInstrumentationRunnerArguments.class=com.z2846852.mydev.TodoSigningNativeTest --no-daemon
+      - name: Upload synthetic reports (no APKs or signing material)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: myplan-signing-v2-synthetic-reports
+          retention-days: 2
+          path: |
+            app/build/test-results/
+            app/build/reports/androidTests/

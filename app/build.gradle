@@ -3,12 +3,16 @@ def code = (findProperty('devVersion') ?: '1').toInteger()
 android {
     namespace 'com.z2846852.mydev'
     compileSdk 35
+    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId 'com.z2846852.mydev'
         minSdk 26
         targetSdk 35
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         versionCode code
         versionName "0.1.${code}"
+        // Never enable for production until both repos pass the exact QA with synthetic material.
+        buildConfigField 'boolean', 'TODO_SIGNING_V2_ENABLED', (project.findProperty('todoSigningV2Qa') == 'true').toString()
     }
     signingConfigs {
         if (System.getenv('DEV_KEYSTORE')) {
@@ -30,3 +34,12 @@ android {
     kotlinOptions { jvmTarget = '17' }
 }
 dependencies { implementation project(':mykit'); implementation 'org.bouncycastle:bcpkix-jdk15to18:1.87'; implementation 'com.caverock:androidsvg-aar:1.4'; implementation 'io.github.java-diff-utils:java-diff-utils:4.12'; testImplementation 'com.android.tools.build:apksig:8.7.3'; testImplementation 'junit:junit:4.13.2'; testImplementation 'org.json:json:20240303' }
+
+// One-shot transport plus the established libsodium Android binding (no custom crypto).
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.goterl:lazysodium-android:5.2.0@aar'
+    implementation 'net.java.dev.jna:jna:5.17.0@aar'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}

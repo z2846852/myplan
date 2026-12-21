@@ -125,6 +125,27 @@ final class TodoSigningBundle implements AutoCloseable {
         return fingerprint;
     }
 
+    // Automatic setup avoids materializing plaintext keystore/password Strings.
+    // Encoded bytes are valid inside these fixed JSON string literals.
+    byte[] githubPayload() {
+        checkOpen();
+        byte[] key = Base64.getEncoder().encode(pkcs12);
+        try (WipeableOutput data = new WipeableOutput()) {
+            append(data, "{\"v\":2,\"keystore\":\"".getBytes(StandardCharsets.US_ASCII));
+            append(data, key);
+            append(data, "\",\"password\":\"".getBytes(StandardCharsets.US_ASCII));
+            for (char value : password) data.write(value);
+            append(data, "\"}".getBytes(StandardCharsets.US_ASCII));
+            return data.toByteArray();
+        } finally {
+            Arrays.fill(key, (byte) 0);
+        }
+    }
+
+    private static void append(ByteArrayOutputStream output, byte[] bytes) {
+        output.write(bytes, 0, bytes.length);
+    }
+
     // Only the vault consumes this payload. It must be encrypted before any disk write.
     byte[] payload() {
         checkOpen();
