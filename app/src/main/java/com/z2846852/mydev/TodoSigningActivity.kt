@@ -205,6 +205,17 @@ class TodoSigningActivity : Activity() {
                 generate.isEnabled = true
                 oneTap?.isEnabled = true
                 saved?.let(::showSaved)
+                knownRemoteConflict = knownRemoteConflict || when (online) {
+                    TodoSigningProvisioning.Status.ACTIVE_METADATA_CONFIRMED,
+                    TodoSigningProvisioning.Status.LEGACY_CONFIG_EXISTS,
+                    TodoSigningProvisioning.Status.PUBLISHED,
+                    TodoSigningProvisioning.Status.CONFLICT,
+                    TodoSigningProvisioning.Status.PUT_COLLISION,
+                    TodoSigningProvisioning.Status.PUT_UNKNOWN,
+                    TodoSigningProvisioning.Status.ACTIVATION_PENDING,
+                    TodoSigningProvisioning.Status.ACTIVATION_AUTH_REQUIRED -> true
+                    else -> false
+                }
                 status.text = when (online) {
                     TodoSigningProvisioning.Status.ACTIVE_METADATA_CONFIRMED ->
                         "GitHub 已登记同一张证书的签名；密钥本身不可读，正式发布还须构建验签。"
@@ -297,7 +308,7 @@ class TodoSigningActivity : Activity() {
         if (!loaded || busy || knownRemoteConflict) return
         AlertDialog.Builder(this)
             .setTitle("刚确认 GitHub 尚未配置？")
-            .setMessage("请只在 GitHub 中确认 My Todo 从未发布，而且两项签名 Secret 和公开指纹都不存在时继续。这里只在本机准备，不向 GitHub 写入。")
+            .setMessage("请只在 GitHub 中确认 My Todo 从未发布，而且两项旧版签名 Secret、公开指纹和 MYTODO_SIGNING_SLOT_V2 都不存在时继续。这里只在本机准备，不向 GitHub 写入。")
             .setNegativeButton("返回核对", null)
             .setPositiveButton("均不存在，准备本机签名") { _, _ -> offlinePrepare() }
             .show()

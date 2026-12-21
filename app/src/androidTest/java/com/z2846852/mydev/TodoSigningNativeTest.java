@@ -1,6 +1,6 @@
 package com.z2846852.mydev;
 
-import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 
@@ -27,7 +27,7 @@ public final class TodoSigningNativeTest {
                 assertEquals(bundle.length + 48, ciphertext.length);
                 assertEquals(0, sodium.crypto_box_seal_open(
                     decoded, ciphertext, ciphertext.length, receiverPublic, receiverPrivate));
-                assertArrayEquals(bundle, decoded);
+                assertTrue("Synthetic sealed box did not roundtrip", java.security.MessageDigest.isEqual(bundle, decoded));
             } finally {
                 Arrays.fill(bundle, (byte) 0);
                 Arrays.fill(decoded, (byte) 0);
