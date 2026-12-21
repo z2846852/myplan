@@ -78,25 +78,29 @@ class TodoSigningActivity : Activity() {
             visibility = View.GONE
         }
         body.addView(values)
-        text(values, "先备份，再配置 GitHub", 18f, true)
+        text(values, "1 · 保存恢复副本", 18f, true)
         text(values, "把 Base64 和对应密码分别复制到可信密码管理器的加密备注。关闭页面、旋转屏幕或系统回收进程可能丢失结果；GitHub Secrets 设置后也看不回。不要发给任何人或粘贴到聊天。")
-        text(values, "Secrets · " + TodoSigningBundle.KEYSTORE_FIELD, bold = true)
+        text(values, "2 · 在 GitHub 添加两个 Secrets", 18f, true)
+        text(values, "打开下方的 My Todo Actions Secrets。点 New repository secret，把字段名填到 Name，复制的值贴到 Secret，再点 Add secret。两项分别建。")
+        text(values, TodoSigningBundle.KEYSTORE_FIELD, bold = true)
         button(values, "复制签名库 Base64") {
             bundle?.let { copy(TodoSigningBundle.KEYSTORE_FIELD, it.base64ForCopy(), true) }
         }
-        text(values, "Secrets · " + TodoSigningBundle.PASSWORD_FIELD, bold = true)
+        text(values, TodoSigningBundle.PASSWORD_FIELD, bold = true)
         text(values, "这是签名库密码，不是 GitHub 密码或 PAT。")
         button(values, "复制签名库密码") {
             bundle?.let { copy(TodoSigningBundle.PASSWORD_FIELD, it.passwordForCopy(), true) }
         }
-        text(values, "Variables · " + TodoSigningBundle.FINGERPRINT_FIELD, bold = true)
+        button(values, "打开 My Todo Actions Secrets") { githubSettings("secrets") }
+        text(values, "3 · 在 GitHub 添加公开指纹", 18f, true)
+        text(values, "打开下方的 My Todo Actions Variables。点 New repository variable，把字段名填到 Name、指纹贴到 Value，再点 Add variable。")
+        text(values, TodoSigningBundle.FINGERPRINT_FIELD, bold = true)
         fingerprint = text(values, "").apply { typeface = Typeface.MONOSPACE }
         button(values, "复制公开 SHA-256 指纹") {
             bundle?.let { copy(TodoSigningBundle.FINGERPRINT_FIELD, it.fingerprint(), false) }
         }
-        text(values, "每次复制前确认要粘贴到哪。系统仅隐藏敏感预览；输入法或设备间剪贴板同步仍可能读取内容，建议先关闭剪贴板同步。")
-        button(values, "打开 My Todo Actions Secrets") { githubSettings("secrets") }
         button(values, "打开 My Todo Actions Variables") { githubSettings("variables") }
+        text(values, "每次复制前确认要粘贴到哪。系统仅隐藏敏感预览；输入法或设备间剪贴板同步仍可能读取内容，建议先关闭剪贴板同步。")
         button(values, "清除本工具的剪贴板内容") { clearOwnClipboard() }
         button(body, "关闭生成器") { requestExit() }
     }

@@ -2,7 +2,7 @@ name: My Plan offline signing native smoke
 on:
   push:
     branches: [qa/mytodo-signing]
-    paths: ['.github/workflows/todo-signing-native-qa.yml', 'scripts/qa-mytodo-signing-native.py']
+    paths: ['.github/workflows/todo-signing-native-qa.yml', 'scripts/qa-mytodo-signing-native.py', 'app/**']
 permissions:
   contents: read
 jobs:
