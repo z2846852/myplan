@@ -10,6 +10,17 @@ jobs:
     if: github.ref == 'refs/heads/qa/mytodo-signing-v2'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pages: 4096
+            image: "system-images;android-35;google_apis;x86_64"
+          - pages: 16384
+            image: "system-images;android-35;google_apis_ps16k;x86_64"
+    env:
+      ANDROID_IMAGE: ${{ matrix.image }}
+      EXPECTED_PAGE_SIZE: ${{ matrix.pages }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "emulator" "$ANDROID_IMAGE"
           gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest -PtodoSigningV2Qa=true --no-daemon
       - name: Verify packaged arm64 native libraries are present and aligned to 16KB
         run: |
@@ -60,7 +71,7 @@ jobs:
           export PATH="$sdk/platform-tools:$sdk/emulator:$PATH"
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
-          printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n myplan-v2-qa --package "system-images;android-35;google_apis;x86_64"
+          printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n myplan-v2-qa --package "$ANDROID_IMAGE"
           emulator -avd myplan-v2-qa -wipe-data -no-window -noaudio -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/myplan-emu.txt" 2>&1 &
           pid=$!
           trap 'kill "$pid" || true' EXIT
@@ -73,13 +84,16 @@ jobs:
             sleep 2
           done
           test "$ready" = 1
+          pages="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
+          printf 'Emulator page size: %s bytes\n' "$pages"
+          test "$pages" = "$EXPECTED_PAGE_SIZE"
           adb shell input keyevent 82
           gradle :app:connectedDebugAndroidTest -PtodoSigningV2Qa=true -Pandroid.testInstrumentationRunnerArguments.class=com.z2846852.mydev.TodoSigningNativeTest --no-daemon
       - name: Upload synthetic reports (no APKs or signing material)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: myplan-signing-v2-synthetic-reports
+          name: myplan-signing-v2-synthetic-reports-${{ matrix.pages }}
           retention-days: 2
           path: |
             app/build/test-results/

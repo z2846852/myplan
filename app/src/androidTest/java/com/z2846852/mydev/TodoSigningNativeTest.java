@@ -4,6 +4,12 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.TextView;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.goterl.lazysodium.SodiumAndroid;
@@ -36,6 +42,43 @@ public final class TodoSigningNativeTest {
         } finally {
             Arrays.fill(receiverPrivate, (byte) 0);
         }
+    }
+
+    @Test public void oneTapEntryOnCleanEmulatorExplainsMissingGitHubPermission() {
+        // No PAT, no mock or real GitHub call; this is the actual app UI and offline auth guard.
+        try (ActivityScenario<TodoSigningActivity> scenario =
+                     ActivityScenario.launch(TodoSigningActivity.class)) {
+            boolean[] pressed = {false};
+            boolean[] explained = {false};
+            for (int retry = 0; retry < 80 && !explained[0]; retry++) {
+                scenario.onActivity(activity -> {
+                    View root = activity.findViewById(android.R.id.content);
+                    if (!pressed[0]) {
+                        TextView entry = findText(root, "一键配置 My Todo 签名");
+                        if (entry instanceof Button && entry.isEnabled()) {
+                            pressed[0] = entry.performClick();
+                        }
+                    }
+                    explained[0] = findText(root, "现有凭据不能配置此仓库") != null;
+                });
+                if (!explained[0]) SystemClock.sleep(100);
+            }
+            assertTrue("One-tap UI did not enter the missing-access recovery route", pressed[0] && explained[0]);
+        }
+    }
+
+    private static TextView findText(View parent, String startsWith) {
+        if (parent instanceof TextView && ((TextView) parent).getText().toString().startsWith(startsWith)) {
+            return (TextView) parent;
+        }
+        if (parent instanceof ViewGroup) {
+            ViewGroup children = (ViewGroup) parent;
+            for (int i = 0; i < children.getChildCount(); i++) {
+                TextView result = findText(children.getChildAt(i), startsWith);
+                if (result != null) return result;
+            }
+        }
+        return null;
     }
 
     @Test public void disposableAvdReusesTheSameLocalSigningIdentityAcrossVaultInstances() throws Exception {
