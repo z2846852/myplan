@@ -1271,6 +1271,7 @@ class MainActivity:Activity() {
         val dialog=AlertDialog.Builder(this).setTitle("设置").setView(scroll)
             .setPositiveButton("保存",null).setNegativeButton("关闭",null).create()
         button(panel,"检查并更新"){dialog.dismiss();updater.menu()}
+        button(panel,"My Todo 签名生成器"){dialog.dismiss();startActivity(Intent(this,TodoSigningActivity::class.java))}
         button(panel,"仓库巡检与通知"){dialog.dismiss();PlanUsage.record(this,PlanUsage.Event.WATCH);showWatch()}
         button(panel,"功能使用统计"){dialog.dismiss();show(9)}
         val exclusionButton=button(panel,"隐藏仓库（${bulkExcluded(owner).size}）"){}

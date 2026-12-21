@@ -1,7 +1,7 @@
 name: myplan independent quality
 on:
   push:
-    branches: [main]
+    branches: [main, qa/mytodo-signing]
     paths-ignore: ['data/**']
   pull_request:
     branches: [main]
@@ -36,7 +36,18 @@ jobs:
         run: bash scripts/test-release-source-current.sh
       - name: Verify installed version update UX contract
         run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mydev/MainActivity.kt
-      - run: gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
+      - name: Build a synthetic signature test APK
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Quality checks and My Todo keytool/apksigner interoperability
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          apksigner="$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)"
+          test -x "$apksigner"
+          export MYPLAN_TEST_APKSIGNER="$apksigner"
+          export MYPLAN_TEST_APK="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$MYPLAN_TEST_APK"
+          gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()
         with:
