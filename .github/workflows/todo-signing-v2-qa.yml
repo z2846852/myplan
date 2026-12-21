@@ -73,11 +73,20 @@ jobs:
           set -euo pipefail
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           export PATH="$sdk/platform-tools:$PATH"
+          # Make the new SDK manager and emulator resolve the same AVD directory.
+          export ANDROID_SDK_HOME="$RUNNER_TEMP/myplan-android"
+          export ANDROID_USER_HOME="$ANDROID_SDK_HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          mkdir -p "$ANDROID_AVD_HOME"
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
           "$sdk/emulator/emulator" -version
           "$sdk/emulator/emulator" -accel-check
-          printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n myplan-v2-qa --package "$ANDROID_IMAGE"
+          "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name myplan-v2-qa \
+            --package "$ANDROID_IMAGE" --device pixel_6 --path "$ANDROID_AVD_HOME/myplan-v2-qa.avd" </dev/null
+          "$sdk/emulator/emulator" -list-avds
+          test -s "$ANDROID_AVD_HOME/myplan-v2-qa.ini"
           adb start-server
           emulator_log="$RUNNER_TEMP/myplan-emu.txt"
           "$sdk/emulator/emulator" -avd myplan-v2-qa -wipe-data -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 -camera-back none -camera-front none >"$emulator_log" 2>&1 &
