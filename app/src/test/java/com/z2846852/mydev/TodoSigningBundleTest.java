@@ -25,6 +25,9 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Locale;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.Test;
@@ -124,8 +127,19 @@ public class TodoSigningBundleTest {
                     "--ks-type", "PKCS12", "--ks-key-alias", "mytodo",
                     "--ks-pass", "env:TODO_FIXTURE_PASSWORD", "--key-pass", "env:TODO_FIXTURE_PASSWORD",
                     "--v4-signing-enabled", "false", "--out", apk.toString(), unsignedFixture);
-                String verification = command(null, apksigner, "verify", "--print-certs", apk.toString());
-                assertTrue(verification.contains("Signer #1 certificate SHA-256 digest: " + bundle.fingerprint()));
+                String verification = command(null, apksigner, "verify", "--verbose", "--print-certs", apk.toString());
+                Pattern certificateDigest = Pattern.compile(
+                    "^Signer\\b.*? certificate SHA-256 digest:\\s*([0-9a-f:]+)\\s*$",
+                    Pattern.CASE_INSENSITIVE);
+                TreeSet<String> signerDigests = new TreeSet<>();
+                for (String line : verification.split("\\R")) {
+                    Matcher candidate = certificateDigest.matcher(line.trim());
+                    if (candidate.matches()) {
+                        signerDigests.add(candidate.group(1).replace(":", "").toLowerCase(Locale.ROOT));
+                    }
+                }
+                assertEquals("Verified APK must have exactly the generated signer certificate",
+                    Collections.singleton(bundle.fingerprint()), signerDigests);
             }
         } finally {
             Files.deleteIfExists(apk);
