@@ -8,7 +8,7 @@ permissions:
 jobs:
   android-synthetic:
     if: github.ref == 'refs/heads/qa/mytodo-signing-v2'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -68,17 +68,22 @@ jobs:
         run: |
           set -euo pipefail
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          export PATH="$sdk/platform-tools:$sdk/emulator:$PATH"
+          export PATH="$sdk/platform-tools:$PATH"
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
+          "$sdk/emulator/emulator" -version
+          "$sdk/emulator/emulator" -accel-check
           printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n myplan-v2-qa --package "$ANDROID_IMAGE"
-          emulator -avd myplan-v2-qa -wipe-data -no-window -noaudio -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/myplan-emu.txt" 2>&1 &
+          adb start-server
+          emulator_log="$RUNNER_TEMP/myplan-emu.txt"
+          "$sdk/emulator/emulator" -avd myplan-v2-qa -wipe-data -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 -camera-back none -camera-front none >"$emulator_log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" || true' EXIT
-          timeout 240s adb wait-for-device
+          trap 'rc=$?; if [[ "$rc" != 0 ]]; then tail -n 100 "$emulator_log"; adb devices -l; fi; kill "$pid" 2>/dev/null || true' EXIT
           ready=0
-          for i in {1..90}; do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
+          for i in {1..105}; do
+            if ! kill -0 "$pid" 2>/dev/null; then echo "Android emulator exited before boot"; exit 1; fi
+            boot_prop="$(timeout 4s adb shell getprop sys.boot_completed 2>/dev/null || true)"
+            if [[ "$boot_prop" = 1 || "$boot_prop" = $'1\r' ]]; then
               ready=1; break
             fi
             sleep 2
