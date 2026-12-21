@@ -12,7 +12,7 @@ My Plan → 设置 → My Todo 签名生成器 → **检查并准备签名**。�
 
 ## V2 一键首次配置（默认关闭，仅单独 QA）
 
-启用 QA 构建参数 `-PtodoSigningV2Qa=true` 才显示一键配置。App 仍要求固定仓库 ID 1505253177 的 canonical main 有精确的 V2 能力标记。带真实 PAT 的 QA APK 不要用于试写；自动测试只能用合成密钥和替身服务。真机开启前先核对两仓同源 Android/工作流验收、真机 arm64 原生库、发布轮次和用户授权。
+此隔离分支的构建要求 JDK 21（Lazysodium Android 5.2.0 的发布 AAR 类版本为 65）；应用本身保留当前兼容配置。将来合入前需同时验证及升级正式构建的 JDK，不要先启用 V2。启用 QA 构建参数 `-PtodoSigningV2Qa=true` 才显示一键配置。App 仍要求固定仓库 ID 1505253177 的 canonical main 有精确的 V2 能力标记。带真实 PAT 的 QA APK 不要用于试写；自动测试只能用合成密钥和替身服务。真机开启前先核对两仓同源 Android/工作流验收、真机 arm64 原生库、发布轮次和用户授权。
 
 1. 仅复用该设备已有的 My Plan GitHub 凭据。必要时使用**只覆盖 My Todo**的细粒度 `Secrets: Read and write`、`Variables: Read and write` 授权；不会要求全仓权限。先核对仓库、发布、旧签名名、变量和 capabilities。不覆盖 V1，不用 V2 覆盖已登记的其他签名。
 2. 生成的签名只保存在本机 Android Keystore 保护的记录中；重试不会换掉同一设备已经保存的签名。用官方 GitHub Actions 公钥、LibSodium sealed box 加密一个 JSON 值。HTTP 采用官方固定地址，不重定向、不透传、不记载请求和响应内容。
