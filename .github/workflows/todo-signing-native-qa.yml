@@ -1,0 +1,58 @@
+name: My Plan offline signing native smoke
+on:
+  push:
+    branches: [qa/mytodo-signing]
+    paths: ['.github/workflows/todo-signing-native-qa.yml', 'scripts/qa-mytodo-signing-native.py']
+permissions:
+  contents: read
+jobs:
+  android:
+    if: github.repository == 'z2846852/myplan' && github.ref == 'refs/heads/qa/mytodo-signing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install official Android tools and allow KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "platform-tools" "emulator" "system-images;android-35;default;x86_64"
+      - name: Build debug APK (no release credentials)
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Test offline from MainActivity Settings on Android 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/myplan-native-avd"
+          mkdir -m 700 "$ANDROID_AVD_HOME"
+          printf '%s\n' no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name myplan-signing-qa --package "system-images;android-35;default;x86_64"
+          adb="$sdk/platform-tools/adb"
+          "$sdk/emulator/emulator" @myplan-signing-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/myplan-signing-emu.log" 2>&1 &
+          emu_pid=$!
+          trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" -s emulator-5554 wait-for-device
+          for t in {1..120}; do
+            if [[ "$("$adb" -s emulator-5554 shell getprop sys.boot_completed)" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$("$adb" -s emulator-5554 shell getprop sys.boot_completed)" = 1
+          "$adb" -s emulator-5554 shell input keyevent 82
+          "$adb" -s emulator-5554 shell wm size 1080x2160
+          "$adb" -s emulator-5554 shell wm density 360
+          "$adb" -s emulator-5554 shell cmd connectivity airplane-mode enable
+          "$adb" -s emulator-5554 shell svc wifi disable
+          "$adb" -s emulator-5554 install app/build/outputs/apk/debug/app-debug.apk
+          python3 scripts/qa-mytodo-signing-native.py --adb "$adb" --serial emulator-5554 --disposable
