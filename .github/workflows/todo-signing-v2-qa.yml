@@ -32,6 +32,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Install the official Ubuntu emulator runtime libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install --no-install-recommends -y libpulse0 libgbm1 libnss3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0
       - name: Android SDK and synthetic test builds
         run: |
           set -euo pipefail
