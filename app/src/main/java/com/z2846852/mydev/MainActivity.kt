@@ -277,7 +277,31 @@ class MainActivity:Activity() {
         // The card is the accessible touch target.
         for(i in 0 until c.childCount)(c.getChildAt(i) as? TextView)?.setTextIsSelectable(false)
     }
+    private var dashboardEpoch=0L
+    private var dashboardAttach:((LinearLayout,LinearLayout)->Unit)?=null
+    private var dashboardDetach:(()->Unit)?=null
+    private var scrollSurface:ScrollView?=null
+    private val offsets=mutableMapOf<String,Int>()
+    private var currentLocation:String?=null
+    private fun rememberLocation(){
+        val key=currentLocation?:return
+        offsets[key]=scrollSurface?.scrollY?:0
+        currentLocation=null
+    }
+    private fun location(key:String){
+        if(currentLocation==key)return
+        rememberLocation()
+        currentLocation=key
+        val view=scrollSurface?:return
+        val y=offsets[key]?:0
+        view.post{if(scrollSurface===view&&currentLocation==key)view.scrollTo(0,y)}
+    }
+    private fun invalidateDashboard(){
+        dashboardEpoch++;dashboardDetach?.invoke();dashboardAttach=null;dashboardDetach=null
+    }
     private fun show(n:Int){
+        rememberLocation()
+        dashboardDetach?.invoke()
         screen=n;generation++;kitObserver=null;kitProgressObserver=null;boardUploadObserver=null;boardRefreshObserver=null;editorUploadBar=null;editorUploadMessage=null
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(colors.bg)}
         root.setOnApplyWindowInsetsListener{v,insets->
@@ -310,17 +334,18 @@ class MainActivity:Activity() {
         dashboardChrome=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};root.addView(dashboardChrome)
         val scroll=ScrollView(this).apply{isFillViewport=true;isVerticalScrollBarEnabled=false}
         body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,0,0,dp(4))}
+        scrollSurface=scroll
         scroll.addView(body);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val tabs=LinearLayout(this).apply{background=shape(colors.panel,12,colors.line)}
         listOf(1 to "仓库",8 to "Kit",9 to "用量",6 to "需求").forEach{(target,name)->
             val activeTab=n==target||(n==7&&target==6)
-            val tab=diaryTap(name,name,14f,if(activeTab)colors.blue else colors.muted){if(screen!=target||dashboardChrome?.visibility==View.GONE){if(screen!=target){when(target){6->PlanUsage.record(this,PlanUsage.Event.BOARD);8->PlanUsage.record(this,PlanUsage.Event.KIT)}};if(target==6&&screen!=6){boardLane=null;boardHistory=false};show(target)}}
+            val tab=diaryTap(name,name,14f,if(activeTab)colors.blue else colors.muted){if(screen!=target||dashboardChrome?.visibility==View.GONE){if(screen!=target){when(target){6->PlanUsage.record(this,PlanUsage.Event.BOARD);8->PlanUsage.record(this,PlanUsage.Event.KIT)}};show(target)}}
             tab.isSelected=activeTab
             if(activeTab)tab.background=shape(colors.selected,10)
             tabs.addView(tab,LinearLayout.LayoutParams(0,dp(48),1f))
         }
         root.addView(tabs)
-        setContentView(root);root.requestApplyInsets();when(n){6->board();7->historyScreen();8->kitScreen();9->body.addView(PlanUsage.panel(this,token));else->dev()}
+        setContentView(root);root.requestApplyInsets();when(n){6->board();7->historyScreen();8->kitScreen();9->body.addView(PlanUsage.panel(this,token));else->{dev();location("repos")}}
     }
     @Suppress("DEPRECATION")
     override fun onBackPressed(){
@@ -402,7 +427,8 @@ class MainActivity:Activity() {
         val autoKey="board-auto-upload/"+account.lowercase(java.util.Locale.ROOT)
         var uploadFailed=false
         var captureOpen=false
-        var captureText=""
+        fun draftKey()=PlanBrowse.draftKey(account,boardFilter)
+        var draftTarget:String?=null
         fun visibleRepos():List<RepoMeta>{
             val repos=withActiveThink(account,dashboardCache.repos(account).orEmpty())
             val names=BulkRefreshPolicy.visible(repos.map{it.name},bulkExcluded(account)).toSet()
@@ -624,6 +650,11 @@ class MainActivity:Activity() {
         render={
             val repos=visibleRepos()
             if(boardFilter!=null&&repos.none{it.name==boardFilter})boardFilter=null
+            if(draftTarget!=draftKey()){
+                draftTarget=draftKey()
+                captureOpen=!prefs.getString(draftKey(),"").isNullOrBlank()
+            }
+            location("board/"+draftKey()+"/"+boardLane+"/"+boardHistory+"/"+reviewSlice)
             val wanted=listOf(captureRepo)
             picker.text=(boardFilter?.let(BulkRefreshPolicy::displayName)?:"全部项目")+" ▾"
             val saved=boardCache.get(captureRepo)?.let{listOf(captureRepo to it)}.orEmpty()
@@ -747,6 +778,17 @@ class MainActivity:Activity() {
                     grid.addView(row,LinearLayout.LayoutParams(-1,-2,1f))
                 }
                 body.addView(grid,LinearLayout.LayoutParams(-1,-2,1f))
+                val direct=LinearLayout(this)
+                direct.addView(diaryTap("＋ 记点子","直接写点子",14f,colors.blue){
+                    boardLane=BoardLane.IDEAS;captureOpen=true;render()
+                    scrollSurface?.post{scrollSurface?.scrollTo(0,0)}
+                },LinearLayout.LayoutParams(0,dp(48),1f))
+                val key="board_stream_v1"
+                val stream=prefs.getBoolean(key,false)
+                direct.addView(diaryTap(if(stream)"收起列表" else "展开未完成列表","切换连续列表",13f){
+                    prefs.edit().putBoolean(key,!stream).apply();render()
+                },LinearLayout.LayoutParams(0,dp(48),1f))
+                body.addView(direct)
             }else{
                 val top=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
                 top.addView(diaryTap("‹ 看板","返回需求四宫格",14f){boardLane=null;boardHistory=false;render()},LinearLayout.LayoutParams(dp(72),dp(48)))
@@ -768,6 +810,7 @@ class MainActivity:Activity() {
                 boardHistory->cards.filter{it.second.lane==null}
                 activeLane==BoardLane.DECISION->cards.filter{BoardWorkflow.inReview(it.second,reviewSlice)}
                 activeLane!=null->cards.filter{it.second.lane==activeLane}
+                prefs.getBoolean("board_stream_v1",false)->cards.filter{it.second.lane!=null&&it.second.lane!=BoardLane.DELIVERY}
                 else->emptyList()
             }
             if(activeLane==BoardLane.IDEAS){
@@ -798,13 +841,14 @@ class MainActivity:Activity() {
                     }
                     body.addView(composer,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)})
                     val target=boardFilter
+                    val draftId=PlanBrowse.draftKey(account,target)
                     label(composer,if(target==null)"先记下来，项目晚点再定" else BulkRefreshPolicy.displayName(target),13f)
                     val input=EditText(this).apply{
                         hint="想到什么，就先写下来";contentDescription="点子原话"
-                        setText(captureText)
+                        setText(prefs.getString(draftId,""));setSelection(text.length)
                         addTextChangedListener(object:android.text.TextWatcher{
                             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
-                            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){captureText=s?.toString().orEmpty()}
+                            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){prefs.edit().putString(draftId,s?.toString().orEmpty()).apply()}
                             override fun afterTextChanged(s:android.text.Editable?){}
                         })
                         minLines=2;maxLines=5;setTextColor(colors.text);setHintTextColor(colors.muted)
@@ -817,7 +861,7 @@ class MainActivity:Activity() {
                             val doc=FeedbackInbox.withProject(FeedbackInbox.add(FeedbackInbox.empty,typed,unassigned=target==null),target?:captureRepo,captureRepo)
                             val id=FeedbackInbox.rows(doc).single().getString("id")
                             savePending(pending().put(id,JSONObject().put("repo",captureRepo).put("text",doc)))
-                            captureOpen=false;captureText="";note="点子已存本机，选中后点「批量开始」";render()
+                            captureOpen=false;prefs.edit().remove(draftId).apply();note="点子已存本机，选中后点「批量开始」";render()
                         }.onFailure{input.error=it.message?:"无法保存"}
                     }.apply{isEnabled=!busy}
                     composer.addView(save,LinearLayout.LayoutParams(-1,dp(48)))
@@ -849,7 +893,7 @@ class MainActivity:Activity() {
                     background=shape(colors.panel,10,colors.line)
                     setOnClickListener{
                         val dialog=AlertDialog.Builder(this@MainActivity).setTitle(projectLabel(repo,item)+" · "+item.id)
-                            .setMessage(item.statusText+"\n下一步："+BoardWorkflow.step(item).hint+"\n\n"+item.detail.take(6000))
+                            .setMessage(item.statusText+"\n下一步："+BoardWorkflow.step(item).hint+"\n\n"+item.detail)
                             .setNegativeButton("关闭",null)
                             .setPositiveButton(if(item.lane==BoardLane.IDEAS)"编辑点子／草案" else "查看项目"){_,_->
                                 val target=BulkRefreshPolicy.currentProject(item.targetRepo.ifBlank{repo})
@@ -1330,7 +1374,7 @@ class MainActivity:Activity() {
                 }else{
                     vault.write("pat",t)
                 }
-                if(token!=t||owner!=o){cancelAutoUpload();lastBoardAutoAttempt=null;dashboardCache.clear();kitCache.clear();boardCache.clear();boardFilter=null;kitEpoch++;kitLoading=false;kitInspection=null;kitInspectionDetails=false;kitSyncBusy=false;kitSyncMessage="";kitSyncLink=KitWorkflow.PAGE;kitObserver=null}
+                if(token!=t||owner!=o){offsets.clear();currentLocation=null;boardLane=null;boardHistory=false;cancelAutoUpload();lastBoardAutoAttempt=null;dashboardCache.clear();kitCache.clear();boardCache.clear();boardFilter=null;kitEpoch++;kitLoading=false;kitInspection=null;kitInspectionDetails=false;kitSyncBusy=false;kitSyncMessage="";kitSyncLink=KitWorkflow.PAGE;kitObserver=null}
                 token=t;owner=o;vaultError=""
                 PlanUsage.observed(this, token)
                 prefs.edit().putString("owner",owner).putInt("download_threshold",limit)
@@ -1338,7 +1382,7 @@ class MainActivity:Activity() {
                     .putInt("board_refresh_age_minutes",BoardSyncTiming.refreshOptions[refreshTime.selectedItemPosition]).apply()
                 KitAuto.ensure(this)
                 rearmAutoUpload()
-                dialog.dismiss();show(screen)
+                dialog.dismiss();invalidateDashboard();show(screen)
             }catch(e:Exception){toast("无法保存凭据")}
         }
     }
@@ -1368,7 +1412,8 @@ class MainActivity:Activity() {
                 val excluded=repos.filterIndexed{i,_->selected[i]}.map{BulkRefreshPolicy.key(it)}.toSet()
                 prefs.edit().putStringSet(BulkRefreshPolicy.preferenceKey(account),BulkRefreshPolicy.migrationExclusions(account,excluded,false)).apply()
                 done()
-                if(screen==0||screen==1||screen==6)show(screen)
+                invalidateDashboard()
+            if(screen==0||screen==1||screen==6)show(screen)
             }.setNegativeButton("取消",null).show()
     }
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
@@ -1408,8 +1453,10 @@ class MainActivity:Activity() {
     }
     private fun dev(){
         val currentOwner=owner
-        val chrome=dashboardChrome?:body
-        chrome.removeAllViews();chrome.visibility=View.VISIBLE
+        val slot=dashboardChrome?:body
+        dashboardAttach?.let{it(slot,body);return}
+        val chrome=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+        slot.addView(chrome)
         val toolbar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,0,0,0)}
         val progress=TextView(this).apply{text="本地缓存";textSize=11f;setTextColor(colors.muted);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         toolbar.addView(progress,LinearLayout.LayoutParams(0,-2,1f))
@@ -1437,7 +1484,7 @@ class MainActivity:Activity() {
         chrome.addView(progressPanel)
         val table=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
         body.addView(table)
-        val weights=floatArrayOf(2.05f,0f,1.54f,.95f,.55f,.65f,1.10f)
+        val weights=floatArrayOf(1.95f,0f,1.55f,.78f,.65f,.83f,1.08f)
         fun row():LinearLayout=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;orientation=LinearLayout.HORIZONTAL}
         fun cell(parent:LinearLayout,s:String,i:Int,header:Boolean=false):TextView=TextView(this).apply{
             text=s;textSize=if(header)10f else 12f;setTextColor(if(header)colors.muted else colors.text)
@@ -1449,7 +1496,7 @@ class MainActivity:Activity() {
             else parent.addView(this,LinearLayout.LayoutParams(0,dp(if(header)26 else 42),weights[i]))
         }
         val header=row().apply{background=shape(colors.panel,6)}
-        listOf("仓库","刷新","版本","状态","测","需","更新").forEachIndexed{i,s->cell(header,s,i,true)}
+        listOf("仓库","刷新","版本","构建","测","验收","更新").forEachIndexed{i,s->cell(header,s,i,true)}
         table.addView(header)
         val rows=linkedMapOf<String,LinearLayout>()
         val names=mutableMapOf<String,TextView>()
@@ -1484,30 +1531,75 @@ class MainActivity:Activity() {
         fun focus(repo:String?){
             val old=focusRepo;focusRepo=repo
             old?.let{paintRow(it)};repo?.let{paintRow(it)}
-            if(repo!=null)rows[repo]?.let{row->
-                row.post{
-                    if(focusRepo==repo&&row.isAttachedToWindow)
-                        row.requestRectangleOnScreen(android.graphics.Rect(0,0,row.width,row.height),false)
-                }
-            }
+        }
+        val modes=listOf("表格","详情","异常")
+        var mode=prefs.getInt("repo_layout_v1",0).coerceIn(0,2)
+        val filters=row()
+        val counts=diaryText("",12f,colors.muted)
+        filters.addView(counts,LinearLayout.LayoutParams(0,-2,1f))
+        chrome.addView(filters)
+        filters.addView(diaryTap("待审","全部项目待审核",13f,colors.amber){
+            boardFilter=null;boardLane=BoardLane.DECISION;boardHistory=false;reviewSlice=ReviewSlice.ALL
+            PlanUsage.record(this,PlanUsage.Event.BOARD);show(6)
+        },LinearLayout.LayoutParams(dp(46),dp(44)))
+        fun problem(repo:String):Boolean{
+            val o=cached[repo]?.overview?:return false
+            val labels=listOf(DashboardStatus.runLabel(o.build,o.buildNote),DashboardStatus.runLabel(o.test,o.testNote))
+            return labels.any{it=="失败"||it=="读取失败"}||o.releaseError!=null||o.requirementsNote=="读取失败"||PlanBrowse.differentCommits(o.build,o.test)
+        }
+        fun summary(){
+            counts.text="仓库 "+rows.size+" · 异常 "+rows.keys.count(::problem)
         }
         fun reorder(){
+            summary()
             sort.text=if(byRecent)"最近更新 ▾" else "名称 ▾"
             val base=compareBy<String>{repoOrder(it)}
             val comparator=if(byRecent)base.thenByDescending{pushed[it].orEmpty()}.thenBy{it.lowercase(java.util.Locale.ROOT)}
                 else base.thenBy{it.lowercase(java.util.Locale.ROOT)}
-            table.removeAllViews();table.addView(header)
-            rows.keys.sortedWith(comparator).forEachIndexed{i,repo->
+            table.removeAllViews()
+            if(mode==0)table.addView(header)
+            val visible=rows.keys.sortedWith(comparator).filter{mode!=2||problem(it)}
+            if(mode==2&&visible.isEmpty())label(table,"已读取的仓库里暂无异常 · 未查询 "+rows.keys.count{it !in cached},14f)
+            visible.forEachIndexed{i,repo->
                 val r=rows.getValue(repo)
                 baseColors[repo]=if(i%2==0)colors.panel else colors.bg
                 paintRow(repo)
                 val marker=when(repoOrder(repo)){-1->"↑ ";1->"↓ ";else->""}
                 names.getValue(repo).text=marker+BulkRefreshPolicy.displayName(repo)
                 names.getValue(repo).contentDescription=marker+BulkRefreshPolicy.displayName(repo)+"，长按设置排序"
+                if(mode!=0){
+                    val o=cached[repo]?.overview
+                    val entry=card(table,if(problem(repo))colors.amber else colors.line)
+                    val line=row()
+                    line.addView(diaryTap(names[repo]?.text.toString(),"查看项目需求",16f,colors.text){names[repo]?.performClick()},LinearLayout.LayoutParams(0,dp(46),1f))
+                    line.addView(diaryTap("刷新","刷新单仓库"){refreshButtons[repo]?.performClick()})
+                    entry.addView(line)
+                    if(o==null)label(entry,"尚未查询",13f) else{
+                        val rel=o.release
+                        label(entry,"构建 "+DashboardStatus.runLabel(o.build,o.buildNote)+"    测试 "+DashboardStatus.runLabel(o.test,o.testNote),14f)
+                        if(PlanBrowse.differentCommits(o.build,o.test))label(entry,"构建和测试提交不同",13f).setTextColor(colors.amber)
+                        if(o.requirementsNote=="读取失败")label(entry,"验收表读取失败",13f)
+                        label(entry,(rel?.tag?:"暂无版本")+(if(o.releaseError!=null)" · 读取失败" else "")+"   整包下载 "+(rel?.full?:"—")+"   差分 "+(rel?.delta?:"—"),13f)
+                        val actions=row();entry.addView(actions)
+                        val buttons=listOf("版本" to fields.getValue(repo)[0],"构建" to buildFields.getValue(repo),"测试" to fields.getValue(repo)[1],"验收" to requirementFields.getValue(repo))
+                        buttons.forEach{(title,target)->actions.addView(diaryTap(title,title){target.performClick()},LinearLayout.LayoutParams(0,dp(44),1f))}
+                    }
+                    return@forEachIndexed
+                }
                 table.addView(r)
                 table.addView(View(this).apply{setBackgroundColor(colors.line)},LinearLayout.LayoutParams(-1,dp(1)))
             }
         }
+        val selectors=mutableListOf<TextView>()
+        fun highlight(){selectors.forEachIndexed{i,v->v.isSelected=(i==mode);v.background=if(i==mode)shape(colors.selected,10) else null}}
+        modes.forEachIndexed{i,name->
+            val select=diaryTap(name,"仓库视图 "+name,13f){
+                mode=i;prefs.edit().putInt("repo_layout_v1",i).apply()
+                highlight();reorder();scrollSurface?.scrollTo(0,0)
+            }
+            selectors.add(select);filters.addView(select,LinearLayout.LayoutParams(dp(50),dp(44)))
+        }
+        highlight()
         sort.setOnClickListener{
             AlertDialog.Builder(this).setTitle("仓库排序").setSingleChoiceItems(arrayOf("按名称 A-Z","按最近更新时间"),if(byRecent)1 else 0){d,i->
                 byRecent=i==1;prefs.edit().putBoolean("dev_sort_recent",byRecent).apply();d.dismiss();reorder()
@@ -1530,42 +1622,38 @@ class MainActivity:Activity() {
             c[0].setOnClickListener{link(releaseUrl)}
             c[0].contentDescription=(rel?.tag?:if(o.releaseError!=null)"读取失败" else "尚未发布")+(if(rel!=null&&o.releaseError!=null)"，旧数据" else "")+"，打开 GitHub 发布页"
             val buildView=buildFields.getValue(repo)
-            val status=DashboardStatus.compactBuild(build,rel,o.releaseError)
-            val threshold=prefs.getInt("download_threshold",2).coerceIn(1,100)
-            val flags=rel?.let{DashboardStatus.downloadChecks(it,threshold)}?: (false to false)
-            val dual=status=="✓ ✓"
-            if(dual){
-                // Equal-width fixed slots; muted checks remain visible without shifting position.
-                val marks=android.text.SpannableString("✓ ✓")
-                marks.setSpan(android.text.style.ForegroundColorSpan(if(flags.first)colors.green else colors.line),0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                marks.setSpan(android.text.style.ForegroundColorSpan(if(flags.second)colors.green else colors.line),2,3,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                buildView.setTextColor(colors.muted);buildView.text=marks
-            }else{
-                buildView.text=status;tint(buildView,if(o.releaseError!=null&&status=="?")"读取失败" else build)
+            buildView.text=DashboardStatus.compactRun(build);tint(buildView,build)
+            buildView.contentDescription="构建："+build
+            buildView.setOnClickListener{if(o.build!=null)link(o.build.url) else project(repo)}
+            val mismatch=PlanBrowse.differentCommits(o.build,o.test)
+            c[1].text=if(mismatch)"≠" else DashboardStatus.compactRun(test)
+            if(mismatch)c[1].setTextColor(colors.amber) else tint(c[1],test)
+            c[1].contentDescription=if(mismatch)"最近测试与构建来自不同提交" else "测试："+test
+            c[1].setOnClickListener{
+                if(mismatch)AlertDialog.Builder(this).setTitle("构建与测试提交不同")
+                    .setMessage("构建 "+o.build?.sha?.take(8)+" · "+build+"\n测试 "+o.test?.sha?.take(8)+" · "+test)
+                    .setPositiveButton("看测试"){_,_->o.test?.let{link(it.url)}}.setNegativeButton("关闭",null).show()
+                else if(o.test!=null)link(o.test.url) else project(repo)
             }
-            val counts=if(o.releaseError!=null)"下载次数未知" else "整包合计 "+(rel?.full?.toString()?:"—")+"，差分合计 "+(rel?.delta?.toString()?:"—")
-            val maxima="单附件最大次数：整包 "+(rel?.fullMax?.toString()?:"未知或无附件")+"，差分 "+(rel?.deltaMax?.toString()?:"未知或无附件")
-            val detail="出包："+build+"；"+counts+"；"+maxima+"；阈值 "+threshold+"（仅推定下载，非安装验证）"
-            buildView.contentDescription=detail
-            buildView.setOnClickListener{
-                if(dual)AlertDialog.Builder(this).setTitle(rel?.tag?:"版本").setMessage(detail)
+            c[0].setOnLongClickListener{
+                val limit=prefs.getInt("download_threshold",2)
+                AlertDialog.Builder(this).setTitle(rel?.tag?:"暂无发布")
+                    .setMessage("下载次数 · 整包 "+(rel?.full?:"—")+" / 差分 "+(rel?.delta?:"—")+
+                        "\n单附件最高 · 整包 "+(rel?.fullMax?:"—")+" / 差分 "+(rel?.deltaMax?:"—")+"\n推定阈值 "+limit+"，无法据此确认已安装。")
                     .setPositiveButton("发布页"){_,_->link(releaseUrl)}.setNegativeButton("关闭",null).show()
-                else if(o.build!=null)link(o.build.url) else project(repo)
+                true
             }
-            c[1].text=DashboardStatus.compactRun(test);tint(c[1],test)
-            c[1].contentDescription="测试："+test
-            c[1].setOnClickListener{if(o.test!=null)link(o.test.url) else project(repo)}
             val req=o.requirements
             requirementFields.getValue(repo).apply{
                 text=if(req==null)"?" else if(req.rows.isEmpty())"—" else req.pending.toString()
                 contentDescription=if(req==null)"待完成需求："+o.requirementsNote else if(req.rows.isEmpty())"待完成需求：无标准表格" else "待完成需求 "+req.pending+" / "+req.rows.size+"，打开需求测试表"
                 setTextColor(if(req!=null&&req.pending>0)colors.amber else colors.blue)
-                setOnClickListener{boardFilter=repo;boardLane=null;boardHistory=false;show(6)}
+                setOnClickListener{requirementScreen(repo,cached[repo]?.overview,formal=true)}
             }
 
         }
-        val g=++generation;val credential=token
-        fun alive()=g==generation&&!isDestroyed
+        val epochAtStart=++dashboardEpoch;val credential=token
+        fun alive()=PlanBrowse.canRefresh(dashboardEpoch,epochAtStart,isDestroyed||isFinishing)&&currentOwner==owner&&credential==token
         fun showUpdated(repo:String){
             val view=fields[repo]?.get(2)?:return
             val value=pushed[repo].orEmpty()
@@ -1593,7 +1681,8 @@ class MainActivity:Activity() {
             showCached(repo)
             showUpdated(repo)
             changedCells[repo]=outcome.changed.keys+if(oldPushed!=pushed[repo])setOf("更新") else emptySet<String>()
-            paintRow(repo)
+            paintRow(repo);summary()
+            if(mode!=0&&!batchRunning&&!byRecent)reorder()
             return outcome
         }
         fun showOutcome(repo:String,outcome:RefreshOutcome){
@@ -1658,7 +1747,7 @@ class MainActivity:Activity() {
                 requirementFields[repo]=requirement.apply{
                     setTextColor(colors.blue)
                     contentDescription="待完成需求：未查询"
-                    setOnClickListener{boardFilter=repo;boardLane=null;boardHistory=false;show(6)}
+                    setOnClickListener{requirementScreen(repo,cached[repo]?.overview,formal=true)}
                 }
                 dashboardCache.get(repo)?.let{cached[repo]=it;showCached(repo)}
             }
@@ -1670,7 +1759,7 @@ class MainActivity:Activity() {
             more.alpha=if(running).4f else 1f
             versionRefresh.text=if(running)"刷新中…" else "刷新已发布"
         }
-        stop.setOnClickListener{if(batchRunning){batchEpoch++;discovering=false;setBatch(false);bar.isIndeterminate=false;progress.text="已停止";current.text="保留已刷新结果，正在返回的请求不再应用";focus(null)}}
+        stop.setOnClickListener{if(batchRunning){batchEpoch++;discovering=false;setBatch(false);bar.isIndeterminate=false;progress.text="已停止";current.text="保留已刷新结果，正在返回的请求不再应用";focus(null);reorder()}}
         fun batch(targets:List<String>,reloadMeta:Boolean,skipped:Int=0){
             val epoch=++batchEpoch
             val skipNote=if(skipped>0)" · 跳过 $skipped 个" else ""
@@ -1687,10 +1776,10 @@ class MainActivity:Activity() {
                 if(done==targets.size){
                     setBatch(false);progress.text="已刷新 "+done+" 个"+skipNote
                     current.text="完成 "+done+"/"+targets.size+" · 变化 "+changed+" · 异常 "+errors+skipNote
-                    focus(null);if(byRecent)reorder();return
+                    focus(null);if(byRecent||mode!=0)reorder();return
                 }
                 val repo=targets[done]
-                if(!busy.add(repo)){bar.postDelayed({next()},200);return}
+                if(!busy.add(repo)){autoHandler.postDelayed({next()},200);return}
                 val control=refreshButtons.getValue(repo);control.text="…";control.isEnabled=false
                 focus(repo)
                 progress.text="已完成 "+done+"/"+targets.size
@@ -1710,7 +1799,7 @@ class MainActivity:Activity() {
                             bar.setProgress(done,true);progress.text="已完成 "+done+"/"+targets.size
                             current.text="已刷新 "+BulkRefreshPolicy.displayName(repo)+" · "+done+"/"+targets.size
                             showOutcome(repo,outcome)
-                            bar.post{next()}
+                            autoHandler.post{next()}
                         }
                     }
                 }
@@ -1748,11 +1837,20 @@ class MainActivity:Activity() {
         versionRefresh.setOnClickListener{
             if(!batchRunning){
                 val targets=ordered(rows.keys.filter{cached[it]?.overview?.release!=null})
-                if(targets.isEmpty())toast("暂无已发布仓库，请从更多菜单执行全部刷新") else batch(targets,true)
+                if(targets.isEmpty()&&rows.isNotEmpty())toast("没有已发布缓存，点更多可刷新全部仓库") else if(targets.isEmpty())all() else batch(targets,true)
             }
         }
+        dashboardDetach={
+            (chrome.parent as? android.view.ViewGroup)?.removeView(chrome)
+            (table.parent as? android.view.ViewGroup)?.removeView(table)
+        }
+        dashboardAttach={target,container->
+            target.addView(chrome);container.addView(table)
+            rows.keys.forEach{repo->dashboardCache.get(repo)?.let{cached[repo]=it;showCached(repo)}}
+            reorder()
+        }
         val saved=dashboardCache.repos(currentOwner)
-        if(saved==null){progress.text="未读取；点 ⋮ 里的全部刷新"} else {
+        if(saved.isNullOrEmpty()){progress.text="未读取";versionRefresh.text="全部刷新"} else {
             install(saved)
             progress.text="缓存 ${rows.size} 个"
         }
@@ -2043,7 +2141,9 @@ class MainActivity:Activity() {
         render()
         if(newIdea)form(null) else if(ideaId!=null)refresh(false)
     }
-    private fun requirementScreen(repo:String, overview:RepoOverview?,newIdea:Boolean=false,ideaId:String?=null){
+    private fun requirementScreen(repo:String, overview:RepoOverview?,newIdea:Boolean=false,ideaId:String?=null,formal:Boolean=false){
+        rememberLocation()
+        scrollSurface?.scrollTo(0,0)
         boardUploadSlot?.visibility=View.GONE
         dashboardChrome?.visibility=View.GONE
         generation++;body.removeAllViews()
@@ -2066,7 +2166,7 @@ class MainActivity:Activity() {
         body.addView(content)
         var currentOverview=overview
         var fresh=false
-        var tab=0
+        var tab=if(formal)1 else 0
         var openGroup:String?=null
         fun render(){
             content.removeAllViews()
@@ -2080,7 +2180,7 @@ class MainActivity:Activity() {
                     button(content,"编辑需求表 · 新增 / 删除 / 上传"){requirementEditor(repo)}
                     if(req==null)label(content,currentOverview?.requirementsNote?:"未建立需求验收表或读取失败",13f)
                     else{
-                        label(content,req.note,12f)
+                        label(content,"待完成 "+req.pending+" / "+req.rows.size+" · "+req.note,12f)
                         if(req.rows.isEmpty())label(content,"需求验收表为空")
                         val groups=req.rows.groupBy{it.group}
                         if(openGroup==null)openGroup=groups.keys.firstOrNull()

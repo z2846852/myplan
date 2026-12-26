@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BoardWorkflowTest {
+    @Test fun scopedDraftAndIndependentDashboardLifetime(){
+        assertNotEquals(PlanBrowse.draftKey("a",null),PlanBrowse.draftKey("a","a/b"))
+        assertNotEquals(PlanBrowse.draftKey("a",null),PlanBrowse.draftKey("b",null))
+        assertTrue(PlanBrowse.canRefresh(3,3,false))
+        assertFalse(PlanBrowse.canRefresh(4,3,false))
+        assertFalse(PlanBrowse.canRefresh(3,3,true))
+        val r=Run("A","completed","success","")
+        assertTrue(PlanBrowse.differentCommits(r,r.copy(sha="B")))
+        assertFalse(PlanBrowse.differentCommits(r,r))
+        assertFalse(PlanBrowse.differentCommits(r,null))
+    }
     private fun row(state:String,decision:String="",owner:String="")=
         BoardCard("FB-00000000-0000-0000-0000-000000000001","sample",state,"",decision=decision,claimOwner=owner)
 

@@ -63,3 +63,9 @@ internal data class HistoryEvidence(val id:String,val type:String,val title:Stri
             HistoryEvidence("$repo@"+sha,"Git",title,date,"提交证据 · 未推断验收","https://github.com/$repo/commit/$sha")
     }
 }
+
+internal object PlanBrowse {
+    fun draftKey(account:String,repo:String?)="idea-draft-v1/"+account.lowercase(java.util.Locale.ROOT)+"/"+(repo?.lowercase(java.util.Locale.ROOT)?:"*")
+    fun canRefresh(active:Long,started:Long,closed:Boolean)=!closed && active==started
+    fun differentCommits(build:Run?,test:Run?)=build!=null&&test!=null&&build.sha.isNotBlank()&&test.sha.isNotBlank()&&build.sha!=test.sha
+}
