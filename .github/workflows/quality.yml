@@ -1,7 +1,7 @@
 name: myplan independent quality
 on:
   push:
-    branches: [main, qa/mytodo-signing]
+    branches: [main, qa/mytodo-signing, qa/debt-plan-20261227]
     paths-ignore: ['data/**']
   pull_request:
     branches: [main]
@@ -19,6 +19,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify pinned MyKit snapshot offline
         run: python3 quality/mykit/check_snapshot.py --require-legacy update
+      - name: Privacy gate on synthetic samples and the actual product diff
+        run: |
+          set -eu
+          python3 privacy/privacy_gate.py --self-test
+          git fetch --unshallow origin
+          python3 privacy/privacy_gate.py --range ad16419182576b8f680e463238fc9b48892da556 db7eae5e4dc1ec8449ddc4574c38dc442839b412
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
