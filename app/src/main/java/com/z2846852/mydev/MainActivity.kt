@@ -21,11 +21,11 @@ import android.widget.*
 import com.z2846852.mykit.SecureStore
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.Executors
 
 class MainActivity:Activity() {
-    private val executor=Executors.newSingleThreadExecutor()
-    private val dashboardBulk=Executors.newSingleThreadExecutor()
+    private val workers=PlanWorkers()
+    private val executor get()=workers.general
+    private val dashboardBulk get()=workers.dashboardBulk
     private val autoHandler=android.os.Handler(android.os.Looper.getMainLooper())
     private var autoTask:Runnable?=null
     private val uploadDelay=ReviewUploadDelay()
@@ -90,7 +90,7 @@ class MainActivity:Activity() {
         next.put(android.text.format.DateFormat.format("MM-dd HH:mm:ss",System.currentTimeMillis()).toString()+" "+message.take(240))
         prefs.edit().putString(key,next.toString()).apply()
     }
-    private val dashboardSingle=Executors.newFixedThreadPool(2)
+    private val dashboardSingle get()=workers.dashboardSingle
     private val dashboardCache by lazy{DashboardCache(this)}
     private val kitCache by lazy{KitCache(this)}
     private val boardCache by lazy{BoardCache(this)}
@@ -99,13 +99,13 @@ class MainActivity:Activity() {
     private var boardHistory=false
     private var reviewSlice=ReviewSlice.ALL
     private var archiveCompleted=false
-    private val historyWorker=Executors.newSingleThreadExecutor()
+    private val historyWorker get()=workers.history
     private var kitLoading=false
     private var kitInspection:KitInspectionProgress?=null
     private var kitInspectionDetails=false
     private var kitProgressObserver:(()->Unit)?=null
-    private val kitSyncExecutor=Executors.newSingleThreadExecutor()
-    private val assetExecutor=Executors.newSingleThreadExecutor()
+    private val kitSyncExecutor get()=workers.kitSync
+    private val assetExecutor get()=workers.assets
     private var kitSection=0
     private var kitSyncBusy=false
     private var kitSyncMessage=""
@@ -2339,5 +2339,5 @@ class MainActivity:Activity() {
         }
     }
     private fun gitHistory(repo:String){GitHistoryViewer(this,token,executor).open(repo)}
-    override fun onDestroy(){cancelAutoUpload();generation++;executor.shutdownNow();dashboardBulk.shutdownNow();dashboardSingle.shutdownNow();kitSyncExecutor.shutdownNow();assetExecutor.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){cancelAutoUpload();generation++;workers.close();super.onDestroy()}
 }

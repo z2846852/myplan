@@ -111,6 +111,31 @@
       "source": "mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt",
       "sha": "80d40b387f8f9fdcecc377edd453ee305dec7005",
       "commit": "c38b9f209aa9ae9fb4ab0e3028c02c825c33b990"
+    },
+    "quality/mykit/check_snapshot.py": {
+      "source": "scripts/check_snapshot.py",
+      "sha": "b574c3ae57ed9bcfbdeda47b4fffbaba46ccc75d",
+      "commit": "8faccdf20702e8656fe4e1138b0f66bcc9a8618c"
+    },
+    "privacy/privacy_gate.py": {
+      "source": "privacy/privacy_gate.py",
+      "sha": "54f49072edea99f50d89477c497253dc22146f20",
+      "commit": "6cf08f72a4c8715b279fe0ecdeeb7eac7bf4fb31"
+    },
+    ".githooks/pre-commit": {
+      "source": "privacy/hooks/pre-commit",
+      "sha": "48962d74d677af0cabfe9914dfd8e84a7e57e9e9",
+      "commit": "6cf08f72a4c8715b279fe0ecdeeb7eac7bf4fb31"
+    },
+    ".githooks/commit-msg": {
+      "source": "privacy/hooks/commit-msg",
+      "sha": "079d0e8b62f084efcd15b86efef59108c9de9e46",
+      "commit": "6cf08f72a4c8715b279fe0ecdeeb7eac7bf4fb31"
+    },
+    ".githooks/pre-push": {
+      "source": "privacy/hooks/pre-push",
+      "sha": "7a000d337a6f646854e995e73c00aa4f3ad7ada6",
+      "commit": "6cf08f72a4c8715b279fe0ecdeeb7eac7bf4fb31"
     }
   }
 }

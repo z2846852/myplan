@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify pinned MyKit snapshot offline
+        run: python3 quality/mykit/check_snapshot.py --require-legacy update
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -3,3 +3,17 @@
 local.properties
 *.jks
 *.p12
+
+# Local exports and credentials are never application source.
+.env
+.env.*
+!.env.example
+*.keystore
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db-wal
+*.db-shm
+/exports/
+/backups/
+/private-data/

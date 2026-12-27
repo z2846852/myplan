@@ -1,0 +1,23 @@
+name: Incremental privacy checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  incoming:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exercise synthetic guard fixtures
+        run: python3 privacy/privacy_gate.py --self-test
+      - name: Scan the incoming commit range (no matched values logged)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.sha }}
+        run: python3 privacy/privacy_gate.py --range "$BASE" "$TIP"
