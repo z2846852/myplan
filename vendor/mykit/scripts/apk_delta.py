@@ -97,28 +97,35 @@ def patch_bytes(old,new):
     return bytes(result)
 
 def apply_patch(old,patch):
-    """Reference decoder for CI. Production Android decoder is Java."""
-    assert patch.startswith(MAGIC)
+    """Strict offline reference; existing installed APK and signed target remain immutable."""
+    def require(ok, why):
+        if not ok:
+            raise ValueError(why)
+    require(len(patch)>=89 and patch.startswith(MAGIC), "invalid header")
     old_size,new_size=struct.unpack_from(">QQ",patch,8)
-    assert len(old)==old_size and sha(old)==patch[24:56].hex()
+    require(len(old)==old_size and sha(old)==patch[24:56].hex(), "wrong base")
     wanted=patch[56:88].hex()
     result=bytearray();p=88
-    while p<len(patch):
+    while True:
+        require(p<len(patch), "missing END")
         code=patch[p:p+1];p+=1
         if code==b"E":break
         if code==b"C":
+            require(p+12<=len(patch), "truncated copy")
             off,count=struct.unpack_from(">QI",patch,p);p+=12
-            assert off+count<=len(old) and count>0
+            require(off+count<=len(old) and 0<count<=new_size-len(result), "invalid copy")
             result.extend(old[off:off+count])
         elif code==b"L":
+            require(p+8<=len(patch), "truncated literal header")
             raw,zipped=struct.unpack_from(">II",patch,p);p+=8
-            assert 0<raw<=MAX_LITERAL and 0<zipped<=MAX_LITERAL+4096
-            payload=zlib.decompress(patch[p:p+zipped]);p+=zipped
-            assert len(payload)==raw
+            require(0<raw<=min(MAX_LITERAL,new_size-len(result)) and 0<zipped<=MAX_LITERAL+4096, "invalid literal")
+            require(p+zipped<=len(patch), "truncated literal payload")
+            decoder=zlib.decompressobj()
+            payload=decoder.decompress(patch[p:p+zipped],raw+1);p+=zipped
+            require(decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail and len(payload)==raw, "invalid literal stream")
             result.extend(payload)
-        else:raise AssertionError(f"invalid instruction: {code!r}")
-        assert len(result)<=new_size
-    assert p==len(patch) and len(result)==new_size and sha(result)==wanted
+        else:raise ValueError(f"invalid instruction: {code!r}")
+    require(p==len(patch) and len(result)==new_size and sha(result)==wanted, "invalid target or trailing bytes")
     return bytes(result)
 
 def gh(*args,check=True):

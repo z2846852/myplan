@@ -136,6 +136,46 @@
       "source": "privacy/hooks/pre-push",
       "sha": "7a000d337a6f646854e995e73c00aa4f3ad7ada6",
       "commit": "6cf08f72a4c8715b279fe0ecdeeb7eac7bf4fb31"
+    },
+    "vendor/mykit/scripts/apk_delta.py": {
+      "source": "scripts/apk_delta.py",
+      "sha": "573268ce236355e5aedc7c4fa9d42573d11bbf1a",
+      "commit": "2e6ab86ae218d587241cc0783f304d09b28c0ab7"
+    },
+    "vendor/mykit/scripts/test_apk_delta.py": {
+      "source": "scripts/test_apk_delta.py",
+      "sha": "8e7c1547fb98449a8a4a8b7ee5f1b0a294f8d56a",
+      "commit": "2e6ab86ae218d587241cc0783f304d09b28c0ab7"
+    },
+    "vendor/mykit/scripts/check_update_version_contract.py": {
+      "source": "scripts/check_update_version_contract.py",
+      "sha": "569ab4a8e2bdd57110823c6557dd00655a5e14c8",
+      "commit": "2e6ab86ae218d587241cc0783f304d09b28c0ab7"
+    },
+    "vendor/mykit/scripts/test_check_update_version_contract.py": {
+      "source": "scripts/test_check_update_version_contract.py",
+      "sha": "9305ba00956766f162af11fdc9c2b9e4e417890d",
+      "commit": "2e6ab86ae218d587241cc0783f304d09b28c0ab7"
+    },
+    "vendor/mykit/scripts/test_report.py": {
+      "source": "scripts/test_report.py",
+      "sha": "f1908e98c329cd5eff26b4a5c22e7855b36b99bf",
+      "commit": "8420d5825ab47e0ff3433202fb78ba0676cbb24e"
+    },
+    "vendor/mykit/scripts/report_failed_tests.py": {
+      "source": "scripts/report_failed_tests.py",
+      "sha": "caa1e903c0fae00dca1d0370042c510d0809c087",
+      "commit": "8420d5825ab47e0ff3433202fb78ba0676cbb24e"
+    },
+    "vendor/mykit/scripts/test_test_report.py": {
+      "source": "scripts/test_test_report.py",
+      "sha": "0e9b5925c55a8db096a4a6c1614116f7a51e8dcc",
+      "commit": "8420d5825ab47e0ff3433202fb78ba0676cbb24e"
+    },
+    "vendor/mykit/scripts/test_report_failed_tests.py": {
+      "source": "scripts/test_report_failed_tests.py",
+      "sha": "2f8af0aadf072b8bb4a27bc38efcf7e1b173c5a0",
+      "commit": "8420d5825ab47e0ff3433202fb78ba0676cbb24e"
     }
   }
 }
