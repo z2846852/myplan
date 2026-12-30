@@ -71,6 +71,7 @@ jobs:
       - name: Build a synthetic signature test APK
         run: gradle :app:assembleRelease --no-daemon
       - name: Quality checks and My Todo keytool/apksigner interoperability
+        id: unit_checks
         run: |
           set -euo pipefail
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -80,11 +81,38 @@ jobs:
           export MYPLAN_TEST_APK="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -f "$MYPLAN_TEST_APK"
           gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
+      - name: Verify actual host and Kit JUnit evidence
+        if: always() && !cancelled()
+        env:
+          UNIT_OUTCOME: ${{ steps.unit_checks.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          reporter=vendor/mykit/scripts/test_report.py
+          out=quality-evidence
+          python3 "$reporter" app/build/test-results/testDebugUnitTest --require-suite "com.z2846852.mydev.FeedbackInboxTest" --output "$out/app.json" --step-outcome "$UNIT_OUTCOME"
+          python3 "$reporter" vendor/mykit/mykit/build/test-results/testDebugUnitTest --require-suite com.z2846852.mykit.UpdateConfigTest --output "$out/kit.json" --step-outcome "$UNIT_OUTCOME"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          ok = True
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              for scope in ("app", "kit"):
+                  data = json.loads(Path(f"quality-evidence/{scope}.json").read_text(encoding="utf-8"))
+                  ok &= data["status"] == "passed" and data["source_commit"] == os.environ["GITHUB_SHA"]
+                  counts = data["counts"]
+                  summary.write(f"{scope}: **{data['status']}** · {counts['passed']} passed, {counts['skipped']} skipped, {counts['failed']} failed\n\n")
+          raise SystemExit(0 if ok else 1)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: quality-reports
+          if-no-files-found: error
           retention-days: 2
           path: |
+            quality-evidence/
+            vendor/mykit/mykit/build/test-results/
             app/build/test-results/
             app/build/reports/
