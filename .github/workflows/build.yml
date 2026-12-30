@@ -9,6 +9,9 @@ on:
       - '*.gradle'
       - 'gradle.properties'
       - '.github/workflows/build.yml'
+      - '.github/workflows/quality.yml'
+      - 'quality/**'
+      - 'mykit*.lock.json'
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -45,8 +48,6 @@ jobs:
           SECRET_KEY: ${{ secrets.MYDEV_KEYSTORE_B64 }}
           SECRET_PASSWORD: ${{ secrets.MYDEV_KEY_PASSWORD }}
         run: bash scripts/prepare-signing.sh
-      - name: Verify installed version update UX contract
-        run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mydev/MainActivity.kt
       - name: Build signed APK
         run: gradle :app:assembleRelease --no-daemon -PdevVersion=$DEV_VERSION
       - name: Verify APK and previous signing identity
@@ -54,6 +55,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: bash scripts/verify-release.sh
+      - name: Expose signed trial APK before behavioral tests
+        id: trial_receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          digest="$(sha256sum MyDev-release.apk | cut -d' ' -f1)"
+          printf '%s\n%s\n%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$digest" > trial-receipt.txt
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+      - name: Upload immediate local-trial package
+        id: trial
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-trial
+          overwrite: true
+          path: |
+            MyDev-release.apk
+            trial-receipt.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - name: Link signed trial (behavior not yet verified)
+        env:
+          TRIAL_URL: ${{ steps.trial.outputs.artifact-url }}
+          APK_SHA256: ${{ steps.trial_receipt.outputs.sha256 }}
+        run: |
+          printf '### 快速试用包（行为测试尚未执行）\n[下载已签名 APK](%s) · 源码 `%s` · APK SHA-256 `%s`\n' "$TRIAL_URL" "$GITHUB_SHA" "$APK_SHA256" >> "$GITHUB_STEP_SUMMARY"
       - name: Generate and roundtrip-check direct APK deltas
         env:
           GH_TOKEN: ${{ github.token }}

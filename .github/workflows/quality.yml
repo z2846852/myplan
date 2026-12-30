@@ -1,8 +1,12 @@
 name: myplan independent quality
 on:
   push:
-    branches: [main, qa/mytodo-signing]
+    branches: [qa/mytodo-signing]
     paths-ignore: ['data/**']
+  workflow_run:
+    workflows: ["myplan APK build"]
+    types: [completed]
+    branches: [main]
   pull_request:
     branches: [main]
     paths-ignore: ['data/**']
@@ -12,11 +16,37 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  actions: read
 jobs:
   quality:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'cancelled')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Fetch the signed package from the producing run
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-trial
+          path: ${{ runner.temp }}/signed-trial
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+      - name: Bind quality evidence to the actual trial APK and checked-out source
+        if: github.event_name == 'workflow_run'
+        env:
+          EXPECT_RUN: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/signed-trial"
+          mapfile -t receipt < trial-receipt.txt
+          head="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          digest="$(sha256sum MyDev-release.apk | cut -d' ' -f1)"
+          [[ "${#receipt[@]}" == 3 && "${receipt[0]}" == "$head" && "${receipt[1]}" == "$EXPECT_RUN" && "${receipt[2]}" == "$digest" ]]
+          printf '### 出包后验证\n源码 `%s` · 产包 run `%s` · APK SHA-256 `%s`。本任务验证同源码行为；未声称真机验收。\n' "$head" "$EXPECT_RUN" "$digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify pinned MyKit snapshot offline
         run: python3 quality/mykit/check_snapshot.py --require-legacy update
       - uses: actions/setup-java@v4
