@@ -102,15 +102,6 @@ internal object KitAuto {
             " · "+date+p.getString("summary","").orEmpty().let{if(it.isBlank())"" else "\n"+it}
     }
 
-    private data class Host(val apk:String,val workflow:String,val pkg:String)
-    private val hosts=mapOf(
-        "myplan" to Host("MyDev-release.apk","build.yml","com.z2846852.mydev"),
-        "mythink" to Host("MyThink-release.apk","build.yml","com.z2846852.mysoul"),
-        "dual-sub-replay" to Host("DualSub-Replay.apk","personal-fast-apk.yml","com.z2846852.dualsubreplay"),
-        "mywork" to Host("BodyTrace-release.apk","android.yml","com.z2846852.bodytrace"),
-        "tablegame" to Host("TableGame-release.apk","android.yml","com.gamenest.app"),
-        "bettergame" to Host("better-game-lab.apk","android.yml","com.z2846852.better"),
-        "aw-android" to Host("ActivityWatch-personal.apk","build.yml","net.activitywatch.android"))
     private fun receipts(c:Context)=runCatching{JSONObject(state(c).getString("receipts","{}")?:"{}")}.getOrDefault(JSONObject())
     fun record(c:Context,repo:String,sha:String,source:String){
         if(!KitDistributionPolicy.validSha(sha)||!KitDistributionPolicy.validSha(source))return
@@ -120,7 +111,7 @@ internal object KitAuto {
     }
     fun status(c:Context,repo:String):String{
         val r=receipts(c).optJSONObject(repo)
-        val pkg=hosts[repo.substringAfter('/')]?.pkg
+        val pkg=KitDistributionHosts.hosts[repo.substringAfter('/')]?.pkg
         val version=pkg?.let{runCatching{c.packageManager.getPackageInfo(it,0).versionName}.getOrNull()}
         val install=version?.let{"手机已装 "+it}?:"手机安装未知"
         if(r==null)return install
@@ -129,7 +120,7 @@ internal object KitAuto {
         return "分发 "+r.optString("commit").take(8)+" · "+stage+" · "+install
     }
     private fun releaseStage(c:Context,token:String,repo:String,row:JSONObject):JSONObject{
-        val host=hosts[repo.substringAfter('/')]?:return row
+        val host=KitDistributionHosts.hosts[repo.substringAfter('/')]?:return row
         val sha=row.getString("commit")
         val client=GitHubClient(c,repo)
         fun get(p:String)=client.getJson(p,token,1_600_000)
